@@ -1,0 +1,43 @@
+<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" Title="ACください！   ·   Server Manager" Width="806" Height="628" MinWidth="680" MinHeight="500" WindowStartupLocation="CenterScreen" FontFamily="Malgun Gothic" FontSize="14" Background="#101017" Foreground="#F2F1FC">
+<Window.Resources>
+<Style TargetType="Button">
+<Setter Property="Background" Value="#302F43"/><Setter Property="Foreground" Value="#F2EFFF"/><Setter Property="FontWeight" Value="SemiBold"/><Setter Property="Cursor" Value="Hand"/><Setter Property="Padding" Value="16,11"/>
+<Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Button">
+<Border x:Name="panel" CornerRadius="8" Padding="{TemplateBinding Padding}" Background="{TemplateBinding Background}"><ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" VerticalAlignment="Center"/></Border>
+<ControlTemplate.Triggers><Trigger Property="IsEnabled" Value="False"><Setter TargetName="panel" Property="Opacity" Value=".42"/></Trigger><Trigger Property="IsMouseOver" Value="True"><Setter TargetName="panel" Property="Opacity" Value=".8"/></Trigger></ControlTemplate.Triggers>
+</ControlTemplate></Setter.Value></Setter>
+</Style>
+<Style x:Key="card" TargetType="Border"><Setter Property="CornerRadius" Value="14"/><Setter Property="Padding" Value="22"/><Setter Property="Background" Value="#1B1B27"/><Setter Property="BorderBrush" Value="#343245"/><Setter Property="BorderThickness" Value="1"/></Style>
+<Style x:Key="muted" TargetType="TextBlock"><Setter Property="Foreground" Value="#B5B1CD"/><Setter Property="FontSize" Value="13"/></Style>
+</Window.Resources>
+<ScrollViewer VerticalScrollBarVisibility="Auto">
+<Grid Margin="28,23" Name="Page">
+<Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+<Border CornerRadius="16" Padding="24,17">
+<Border.Background><LinearGradientBrush StartPoint="0,0" EndPoint="1,0.6"><GradientStop Color="#372855" Offset="0"/><GradientStop Color="#532E5E" Offset=".64"/><GradientStop Color="#312547" Offset="1"/></LinearGradientBrush></Border.Background>
+<Grid>
+<StackPanel><TextBlock FontFamily="Consolas" FontWeight="Bold" FontSize="12" Foreground="#E9B9FE" Text="★   STUDENT LIVE    /    SERVER MANAGER"/>
+<TextBlock FontFamily="Yu Gothic UI" FontSize="32" FontStyle="Italic" FontWeight="Black" Margin="0,3,0,0"><Run Foreground="#FF95C6" FontFamily="Arial" FontWeight="Black" Text="AC"/><Run Text="ください"/><Run Foreground="#FF95C6" Text="！"/></TextBlock></StackPanel>
+<TextBlock Text="✦   ✧" FontSize="32" Foreground="#AE88C8" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+<Border Background="#36203A" HorizontalAlignment="Right" VerticalAlignment="Center" Padding="16,9" CornerRadius="20"><TextBlock Name="Status" Text="●  서버 꺼짐" Foreground="#FFA2C7" FontWeight="Bold"/></Border>
+</Grid></Border>
+<Grid Grid.Row="1" Margin="0,16,0,0"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="226"/></Grid.ColumnDefinitions>
+<Border Style="{StaticResource card}" Margin="0,0,14,0"><StackPanel>
+<TextBlock Style="{StaticResource muted}" Text="연결할 네트워크"/>
+<Grid Margin="0,10,0,18"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+<Button Name="Network" HorizontalContentAlignment="Left" Padding="12,10"><TextBlock Name="Adapter" TextTrimming="CharacterEllipsis"/></Button>
+<Button Grid.Column="1" Name="Refresh" Margin="7,0,0,0" Content="새로고침" FontSize="12" Padding="12,8"/></Grid>
+<TextBlock Style="{StaticResource muted}" Text="학생 접속 주소"/>
+<TextBlock Name="Address" FontFamily="Consolas" FontSize="21" FontWeight="Bold" Foreground="#DBCAFF" Margin="0,7,0,15"/>
+<Grid><Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition/></Grid.ColumnDefinitions>
+<Button Name="Copy" Content="주소 복사" Margin="0,0,6,0"/><Button Grid.Column="1" Name="Student" Content="학생 화면 열기" Margin="6,0,0,0"/>
+</Grid>
+</StackPanel></Border>
+<Border Grid.Column="1" Style="{StaticResource card}" Padding="14"><StackPanel VerticalAlignment="Center"><Grid Width="148" Height="148"><Border CornerRadius="9" Background="#272637"/><TextBlock Name="Hint" TextAlignment="Center" Foreground="#B8AED3" VerticalAlignment="Center" Text="서버 시작 후&#10;입장 QR 표시"/><Image Name="Qr" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality"/></Grid><TextBlock Name="Pin" FontWeight="Bold" Text="수업 암호   —" FontSize="16" Foreground="#FF99CB" HorizontalAlignment="Center" Margin="0,12,0,0"/></StackPanel></Border>
+</Grid>
+<Border Grid.Row="2" Style="{StaticResource card}" Margin="0,14,0,0" Padding="20,16"><DockPanel>
+<StackPanel DockPanel.Dock="Left" VerticalAlignment="Center"><TextBlock Style="{StaticResource muted}" Name="Phase" Text="수업 대기"/><TextBlock FontSize="18" Name="Count" Text="접속  0명" FontWeight="Bold"/></StackPanel>
+<StackPanel Orientation="Horizontal" HorizontalAlignment="Right"><Button Name="Teacher" Content="강사 현황판" Foreground="#D5BFFF"/><Button Name="Password" Content="강사 암호 복사" Margin="8,0"/><Button Name="Export" Content="CSV 저장"/></StackPanel>
+</DockPanel></Border>
+<Grid Grid.Row="3" Margin="0,16,0,0"><Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="175"/></Grid.ColumnDefinitions><TextBlock Name="Info" TextWrapping="Wrap" Margin="1,0,18,0" VerticalAlignment="Center" Style="{StaticResource muted}"/><Button Grid.Column="1" Name="Power" Content="서버 시작" Background="#FF98C9" Foreground="#34132B" FontSize="16" FontWeight="Bold"/></Grid>
+</Grid></ScrollViewer></Window>

@@ -1,0 +1,384 @@
+.team-select {
+  display: block;
+  width: 100%;
+  padding: 14px;
+  font: inherit;
+  color: inherit;
+  background: #11111a;
+  border: 1px solid #3e3b50;
+  border-radius: 9px;
+  cursor: pointer;
+}
+.team-select:invalid {
+  color: var(--muted);
+}
+.team-select:focus {
+  outline: none;
+  border-color: #bca1ff;
+  box-shadow: 0 0 0 3px #bca1ff13;
+}
+.gate .poster {
+  padding-block: 24px;
+}
+.waiting {
+  display: grid;
+  place-items: center;
+  height: calc(100dvh - 62px);
+}
+.waiting article {
+  width: min(480px, 95%);
+}
+.waiting h2 {
+  margin-top: 14px;
+}
+.waiting section {
+  text-align: center;
+  padding: 36px 18px;
+}
+.waiting svg {
+  color: var(--pink);
+  width: 32px;
+  height: 32px;
+}
+.waiting p {
+  margin-top: 12px;
+  color: var(--muted);
+}
+.control,
+.teams,
+.filters,
+.actions,
+.verdict {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.control {
+  padding: 18px 22px;
+  margin-top: 20px;
+  justify-content: space-between;
+}
+.control strong {
+  color: var(--pink);
+  font: 700 22px monospace;
+  letter-spacing: 2px;
+}
+.teams span {
+  color: #d9cffa;
+  border-radius: 8px;
+  background: #302a42;
+  padding: 9px 12px;
+}
+.desk {
+  display: flex;
+  --rail: 60px;
+  position: relative;
+}
+.desk.wide {
+  --rail: 219px;
+}
+.desk .workspace {
+  flex: 1;
+  min-width: 0;
+}
+.desk nav {
+  flex: 0 0 var(--rail);
+  background: #171720;
+  border-right: 1px solid var(--line);
+  padding: 13px 7px;
+  overflow: auto;
+  height: calc(100dvh - 62px);
+}
+.desk .switcher,
+.step {
+  width: 100%;
+  height: 46px;
+  color: #c9c5da;
+}
+.switcher svg {
+  width: 19px;
+  height: 19px;
+}
+.wide .switcher,
+.wide .step {
+  justify-content: flex-start;
+  padding-left: 13px;
+  font-weight: 650;
+  gap: 12px;
+}
+.step {
+  margin-top: 9px;
+  height: 56px;
+  position: relative;
+  text-align: left;
+}
+.wide .step {
+  height: 72px;
+}
+.step span {
+  border: 1px solid #524c68;
+  width: 30px;
+  height: 30px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  color: var(--violet);
+  font: bold 15px monospace;
+}
+.step[aria-current] {
+  background: #372a42;
+  color: white;
+}
+.step[aria-current] span {
+  background: var(--pink);
+  color: #281b32;
+  border: none;
+}
+.step.done span {
+  color: #71e5bf;
+  background: #204039;
+  border: none;
+}
+.step:disabled {
+  cursor: default;
+  opacity: 0.62;
+  background: transparent;
+}
+.step b {
+  display: block;
+  font-size: 13px;
+  margin-top: 4px;
+}
+.step small {
+  font-size: 11px;
+}
+.step[aria-current] small {
+  color: var(--pink);
+}
+.step:after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  width: 1px;
+  background: #413b56;
+  bottom: -23px;
+  height: 37px;
+}
+.wide .step:after {
+  left: 28px;
+  bottom: -29px;
+  height: 51px;
+}
+.step:last-of-type:after {
+  display: none;
+}
+nav p {
+  margin: 23px 13px;
+  color: #a39eb9;
+  font-size: 12px;
+  line-height: 1.85;
+  white-space: normal;
+  word-break: keep-all;
+}
+nav p svg {
+  width: 13px;
+  vertical-align: middle;
+}
+.progress {
+  padding: 14px 12px;
+}
+progress {
+  accent-color: var(--pink);
+  height: 6px;
+  width: 100%;
+}
+.shade {
+  display: none;
+}
+.chart {
+  font-size: 12px;
+  color: #cbbbff;
+  background: #322e47;
+  padding: 6px 9px;
+}
+.judge {
+  width: min(680px, 96vw);
+  padding: 24px;
+  max-height: 92dvh;
+  box-shadow: 0 25px 100px #0009;
+}
+.judge .title {
+  padding: 0 0 17px;
+}
+.judge h2 {
+  margin-top: 4px;
+}
+.judge .title button svg {
+  width: 21px;
+  height: 21px;
+}
+.verdict {
+  justify-content: space-between;
+  padding: 14px 20px;
+  border-radius: 12px;
+  margin-bottom: 12px;
+  background: linear-gradient(120deg, #332841, #29273f);
+}
+.verdict strong {
+  font-size: 21px;
+}
+.verdict p,
+.hint {
+  margin-top: 5px;
+  font-size: 12px;
+  color: #c0bbd4;
+}
+.verdict b {
+  font: bold 30px monospace;
+}
+.verdict small {
+  display: inline;
+  font-size: 15px;
+}
+.judge td,
+.judge th {
+  padding: 10px;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.judge th {
+  font-weight: 500;
+}
+.actions {
+  justify-content: flex-end;
+  margin-top: 20px;
+}
+.actions button {
+  padding: 10px 18px;
+}
+.failure h3 {
+  font-size: 15px;
+  color: #ffa2b5;
+  margin: 15px 0 5px;
+}
+.failure > div {
+  display: grid;
+  grid-template-columns: 1fr 1fr 2fr;
+  gap: 10px;
+}
+.failure pre {
+  height: auto;
+  max-height: 130px;
+  margin-top: 0;
+}
+.filters {
+  justify-content: space-between;
+}
+.filters input {
+  width: auto;
+  margin: 0;
+  accent-color: var(--pink);
+}
+.filters select {
+  padding: 8px 12px;
+  border: 1px solid #423854;
+  background: #272336;
+  border-radius: 8px;
+}
+.tablewrap {
+  overflow: auto;
+  margin-top: 14px;
+  max-height: 52vh;
+}
+.tablewrap th {
+  position: sticky;
+  top: 0;
+}
+.mine {
+  background: #352943;
+  color: #ffd0eb;
+}
+@media (max-width: 1100px) {
+  .desk.wide {
+    padding-left: 60px;
+  }
+  .wide nav {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 220px;
+    z-index: 10;
+  }
+  .shade {
+    display: block;
+    position: absolute;
+    inset: 0;
+    z-index: 9;
+    background: #08081799 !important;
+  }
+  .strip small {
+    font-size: 11px;
+  }
+  .chart {
+    gap: 4px;
+  }
+}
+@media (max-width: 740px) {
+  .desk {
+    --rail: 44px;
+  }
+  .desk nav {
+    position: sticky;
+    top: 0;
+    padding-inline: 1px;
+    height: 100dvh;
+  }
+  .desk.wide {
+    padding-left: 44px;
+  }
+  .desk.wide nav {
+    position: absolute;
+  }
+  .judge {
+    padding: 14px;
+  }
+  .judge td,
+  .judge th {
+    padding: 8px 6px;
+    font-size: 12px;
+  }
+  .desk .strip {
+    padding: 0 8px;
+    font-size: 12px;
+  }
+  .chart {
+    font-size: 11px;
+  }
+  .failure > div {
+    grid-template-columns: 1fr 1fr;
+  }
+  .failure label:last-child {
+    grid-column: span 2;
+  }
+  .desk .banner {
+    padding: 12px;
+  }
+  .banner h1 {
+    font-size: 17px;
+  }
+  .scroll {
+    padding: 10px;
+  }
+  .desk .strip small {
+    font-size: 10px;
+    gap: 0;
+  }
+  .desk footer {
+    gap: 4px;
+    padding: 10px;
+  }
+  .console .examples {
+    gap: 6px;
+  }
+}
