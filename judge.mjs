@@ -1,3 +1,4 @@
+import { numpySession } from "./numpy-judge.mjs";
 import { fork } from "node:child_process";
 const queue = [];
 const clients = new Set();
@@ -22,7 +23,47 @@ function acquire() {
   }
   return null;
 }
+async function checkCases({ code, tests, signal, notify }, execute) {
+  const results = [];
+  let failed = false;
+  for (const [i, [input, expected]] of tests.entries()) {
+    if (signal.aborted) throw Error("채점 취소");
+    notify(i + 1);
+    const { output, error, ms } = await execute(code, input, tests.length - i);
+    const pass = !error && output === expected;
+    const detail = !pass && !failed ? { input, expected, output, error } : {};
+    results.push({
+      pass,
+      ms,
+      kind: error?.startsWith("시간 초과")
+        ? "시간 초과"
+        : error
+          ? "실행 오류"
+          : pass
+            ? "정답"
+            : "오답",
+      ...detail,
+    });
+    if (!pass) failed = true;
+    if (error?.startsWith("시간 초과")) {
+      while (results.length < tests.length)
+        results.push({ pass: false, kind: "미실행", ms: null });
+      break;
+    }
+  }
+
+  return results;
+}
 async function grade({ code, tests, signal, notify }) {
+  if (/\bnumpy\b/.test(code)) {
+    signal.throwIfAborted();
+    const session = await numpySession(signal);
+    try {
+      return await checkCases({ code, tests, signal, notify }, session.execute);
+    } finally {
+      await session.dispose();
+    }
+  }
   if (signal.aborted) throw Error("채점 취소");
   const reused = acquire();
   let completed = false;
@@ -63,33 +104,10 @@ async function grade({ code, tests, signal, notify }) {
   }
   try {
     if (!reused) await receive(20000);
-    const results = [];
-    let failed = false;
-    for (const [i, [input, expected]] of tests.entries()) {
-      if (signal.aborted) throw Error("채점 취소");
-      notify(i + 1);
-      const { output, error, ms } = await receive(2000, { code, input });
-      const pass = !error && output === expected;
-      const detail = !pass && !failed ? { input, expected, output, error } : {};
-      results.push({
-        pass,
-        ms,
-        kind: error?.startsWith("시간 초과")
-          ? "시간 초과"
-          : error
-            ? "실행 오류"
-            : pass
-              ? "정답"
-              : "오답",
-        ...detail,
-      });
-      if (!pass) failed = true;
-      if (proc.killed) {
-        while (results.length < tests.length)
-          results.push({ pass: false, kind: "미실행", ms: null });
-        break;
-      }
-    }
+    const results = await checkCases(
+      { code, tests, signal, notify },
+      (code, input) => receive(2000, { code, input }),
+    );
     completed = true;
     return results;
   } finally {
@@ -103,6 +121,8 @@ async function grade({ code, tests, signal, notify }) {
 function drain() {
   while (queue.length && running < 3) {
     const job = queue.shift();
+    job.signal.removeEventListener("abort", job.cancel);
+    job.waiting?.(0);
     running++;
     grade(job)
       .then(job.resolve, job.reject)
@@ -112,13 +132,29 @@ function drain() {
         drain();
       });
   }
+  queue.forEach((job, i) => job.waiting?.(i + 1));
 }
 export function enqueue(job) {
   if (clients.has(job.id) || queue.length >= 60)
     return Promise.reject(Error("채점 대기 중"));
   clients.add(job.id);
   return new Promise((resolve, reject) => {
-    queue.push({ ...job, resolve, reject });
+    const entry = {
+      ...job,
+      resolve,
+      reject,
+      cancel() {
+        const index = queue.indexOf(entry);
+        if (index < 0) return;
+        queue.splice(index, 1);
+        clients.delete(job.id);
+        reject(Error("채점 취소"));
+        drain();
+      },
+    };
+    queue.push(entry);
+    if (job.signal.aborted) return entry.cancel();
+    job.signal.addEventListener("abort", entry.cancel, { once: true });
     drain();
   });
 }

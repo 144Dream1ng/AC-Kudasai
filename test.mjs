@@ -2,13 +2,24 @@ import { chromium } from "playwright";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
 import assert from "node:assert/strict";
-import { existsSync, mkdtempSync } from "node:fs";
+import { readFileSync, existsSync, mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { stages } from "./stages.mjs";
+assert.deepEqual(
+  stages[3].tests,
+  JSON.parse(readFileSync("problems/hitori/ac-tests.json", "utf8")),
+);
+assert.deepEqual(
+  stages[1].tests,
+  JSON.parse(readFileSync("problems/rezero/ac-tests.json", "utf8")),
+);
 const dir = mkdtempSync(join(tmpdir(), "ac-test-"));
 const server = spawn(process.execPath, ["server.mjs"], {
+  cwd: process.env.AC_TEST_APP || process.cwd(),
   env: {
     ...process.env,
+    HOST: "127.0.0.1",
     TEACHER_PASSWORD: "test",
     CLASS_PASSWORD: "530142",
     PORT: "0",
@@ -36,132 +47,348 @@ try {
     p.on("console", (m) => {
       if (m.type() === "error") console.log(m.text().slice(0, 200));
     });
+    await p.context().route("**/*", (route) =>
+      route
+        .request()
+        .url()
+        .startsWith(url + "/")
+        ? route.continue()
+        : route.abort(),
+    );
     await p.goto(url + path);
     return p;
   }
   const [a, b, t] = await Promise.all([page(), page(), page("/teacher")]);
-  async function joinRoom(p, name, pin = "530142") {
-    if (p !== t) {
-      await p.getByPlaceholder("닉네임 입력").fill(name);
-      await p.getByPlaceholder("수업 비밀번호").fill(pin);
-      const team = p.getByRole("combobox", { name: "팀 선택" });
-      if (!(await team.inputValue()))
-        assert.ok(await p.locator("form button.primary").isDisabled());
-      await team.selectOption(p === a ? "A" : "B");
-    } else await p.locator("input").fill(name);
-    await p.locator("form button.primary").click();
+  async function hit(p, name) {
+    await p.getByRole("button", { name, exact: true }).click();
+  }
+  assert.equal(
+    await a.locator("html").evaluate((el) => getComputedStyle(el).colorScheme),
+    "dark",
+  );
+  await hit(t, "화이트 모드");
+  await t.locator("input").fill("test");
+  await hit(t, "현황판 열기");
+  await hit(t, "명단 관리");
+  await t
+    .locator(".roster textarea")
+    .fill("레전드 PS팀\t김학생\n레전드 PS팀\t김학생\n팬클럽 A팀\t이학생");
+  await hit(t, "명단에 추가");
+  await hit(t, "저장");
+  await t.getByText("명단을 저장했습니다.").waitFor();
+  await t.evaluate(() => window.scrollTo(0, 0));
+  await t.screenshot({ path: ".test-roster.png" });
+  await t.locator(".roster input[type=file]").setInputFiles({
+    name: "teams.json",
+    mimeType: "application/json",
+    buffer: Buffer.from(JSON.stringify([{ 팀: "테스트 팀", 이름: "테스트" }])),
+  });
+
+  await t.locator('.roster input[value="테스트 팀"]').waitFor();
+  await hit(t, "되돌리기");
+  await hit(t, "현황판으로");
+  async function getCode(i) {
+    const row = t.locator("tbody tr").nth(i);
+    await row.getByText("코드 보기").click();
+    return await row.getByText(/^\d{4}$/).innerText();
+  }
+  const first = await getCode(0),
+    second = await getCode(2);
+  async function login(p, teamIndex, code) {
+    await p.getByLabel("팀 선택").selectOption({ index: teamIndex });
+    await p.getByLabel("이름 선택").selectOption({ index: 1 });
+    await p.getByPlaceholder("개인 코드 4자리").fill(code);
+    await hit(p, "로그인");
   }
   await a.screenshot({ path: ".test-gate.png" });
-  await joinRoom(t, "wrong");
-  await t.locator(".bad").waitFor();
-  await joinRoom(t, "test");
-  await joinRoom(a, "미쿠", "bad");
-  await a.getByText(/수업 비밀번호를 확인/).waitFor();
-  await joinRoom(a, "미쿠");
-  await t.getByText("미쿠").waitFor();
-  await joinRoom(b, "미쿠");
-  await b.locator(".bad").waitFor();
-  await joinRoom(b, "루카");
-  await t.getByText("루카").waitFor();
-  await Promise.all(
-    [a, b].map((p) => p.getByText("수업 시작 대기 중").waitFor()),
-  );
-  assert.equal(await a.locator(".monaco-editor").count(), 0);
-  await t.getByText("수업 시작", { exact: true }).click();
-  await Promise.all([a, b].map((p) => p.locator(".monaco-editor").waitFor()));
-  assert.ok(await a.getByLabel("2단계", { exact: true }).isDisabled());
-  await a.getByLabel("단계 접기").click();
-  await a.getByLabel("단계 펼치기").click();
-  console.log("lobby ok");
-  await a.evaluate(() => document.fonts.ready);
-  await a.screenshot({ path: ".test-ui.png" });
+  await login(a, 1, second);
+  await a.getByText("코드를 확인해 주세요.").waitFor();
+  await login(a, 1, first);
+  await login(b, 2, second);
+  await a.getByText("수업 시작 대기 중").waitFor();
+  async function unlock(p) {
+    await p.getByPlaceholder("수업 비밀번호").fill("530142");
+    await hit(p, "시작하기");
+    await p.locator(".monaco-editor").waitFor();
+  }
+  await unlock(a);
+  assert.equal(await b.locator(".monaco-editor").count(), 0);
+  await unlock(b);
+  console.log("roster login ok");
   async function code(src) {
     await a.locator(".view-lines").click({ position: { x: 42, y: 10 } });
     await a.keyboard.press("Control+a");
     await a.keyboard.insertText(src);
-    await a
-      .waitForFunction(
-        (s) => localStorage.code1001.replaceAll("\r", "") === s,
-        src,
-        { timeout: 2500 },
-      )
-      .catch(async (e) => {
-        console.log(
-          await a.evaluate(() => JSON.stringify(localStorage.code1001)),
-        );
-        throw e;
-      });
+    await a.getByText(/저장됨 ·/).waitFor();
   }
   async function click(name) {
-    await a.getByRole("button", { name, exact: true }).click();
+    await hit(a, name);
   }
-  await code("print(1)");
+  async function expectEmpty() {
+    const lines = a.locator(".view-lines");
+    await lines.locator(".view-line").first().waitFor();
+    assert.equal((await lines.innerText()).trim(), "");
+  }
+  await expectEmpty();
+  assert.equal(await a.locator("aside h1").innerText(), "진심 펀치");
+  assert.equal(
+    await a.locator(".console textarea").inputValue(),
+    "999999 999 10 0",
+  );
+  await a.screenshot({ path: ".test-punch.png" });
+  await code("import numpy as np\nprint(np.dot([1, 2], [3, 4]))");
+  await click("화이트 모드");
+  await a.locator(".monaco-editor.vs").first().waitFor();
+  await a.reload();
+  await a.locator(".monaco-editor.vs").first().waitFor();
+  await a
+    .locator(".numpy-info")
+    .getByText(/NumPy 제출 가능/)
+    .waitFor();
+  assert.ok(
+    !(await a.locator("header").innerText()).includes("학생 강사 2026"),
+  );
+  await click("실행");
+  await a
+    .locator(".console pre")
+    .getByText("11", { exact: true })
+    .waitFor({ timeout: 45000 });
+  await a.screenshot({ path: ".test-light.png" });
+  await click("테스트 케이스");
+  await a.getByLabel("1번 기대 출력 (정답)").fill("11");
+  await click("전체 실행");
+  await a.getByText("1 / 1 통과", { exact: true }).waitFor();
+  await a.getByLabel("1번 입력").fill("12 5");
+  await a.getByLabel("1번 기대 출력 (정답)").fill("3");
+  await click("테스트 닫기");
+  await click("다크 모드");
+  await a.locator(".monaco-editor.vs-dark").first().waitFor();
+  console.log("dark default, light persisted, numpy run & practice ok");
+  await code("print(123)");
+  a.once("dialog", (d) => d.accept());
+  await a.getByTitle("초기화", { exact: true }).click();
+  await a.getByText(/저장됨 ·/).waitFor();
+  await expectEmpty();
+  await code("print(int(input().split()[0]))");
   await click("제출");
   await a.getByText(/첫 오답 #1/).waitFor();
   assert.match(await a.locator(".judge").innerText(), /40 \/ 100/);
-  assert.doesNotMatch(await a.locator(".judge").innerText(), /20 5|333334/);
-  await t.locator("td").getByText("40", { exact: true }).waitFor();
-  await a.screenshot({ path: ".test-result.png" });
-  await b.getByText("제출 통계", { exact: true }).click();
-
-  await b.locator("td").getByText("미쿠", { exact: true }).waitFor();
-  assert.match(await b.locator(".judge").innerText(), /8 B/);
-  console.log("stats ok");
-  console.log("partial ok");
   await a.reload();
   await a.getByText("print", { exact: true }).first().waitFor();
-  await code("N,K=map(int,input().split())\nprint((N+K-1)//K)");
-  await a.locator("textarea:not(.inputarea)").last().fill("31 5");
+  await hit(b, "화이트 모드");
+  await hit(b, "통계");
+  await b.getByText("표시할 통계가 없습니다.").waitFor();
+  await code(
+    "from numpy import ceil\nN,K=map(int,input().split())\nprint(int(ceil(N/K)))",
+  );
+  await click("테스트 케이스");
+  const practice = a.getByRole("dialog", { name: "내 테스트 케이스" });
+  await click("케이스 추가");
+  await practice.getByLabel("2번 입력").fill("31 5");
+  await practice.getByLabel("2번 기대 출력 (정답)").fill("6");
+  await click("케이스 추가");
+  await practice.getByLabel("3번 입력").fill("10 0");
+  await practice.getByLabel("3번 기대 출력 (정답)").fill("0");
+  await click("전체 실행");
+  await practice.getByText("1 / 3 통과").waitFor();
+  assert.equal(await practice.locator("pre").nth(1).innerText(), "7");
+  assert.match(
+    await practice.locator("pre").last().innerText(),
+    /ZeroDivisionError/,
+  );
+  await a.screenshot({ path: ".test-practice.png" });
+  await click("3번 삭제");
+  await practice.getByLabel("2번 기대 출력 (정답)").fill("7");
+  await click("테스트 닫기");
+  await a.reload();
+  await click("테스트 케이스");
+  assert.equal(await practice.getByLabel("2번 입력").inputValue(), "31 5");
+  await click("전체 실행");
+  await practice.getByText("2 / 2 통과").waitFor();
+  await click("테스트 닫기");
+  console.log(
+    "practice add, expected, mismatch, error, delete, reload, rerun ok",
+  );
+  await a.locator(".console textarea").fill("31 5");
   await click("실행");
-  await a.locator("pre").getByText("7", { exact: true }).waitFor();
+  await a.locator(".console pre").getByText("7", { exact: true }).waitFor();
+  await code("import numpy as np\nprint(np.int64(1))");
+  await a
+    .locator(".console button")
+    .filter({ hasText: "예제 불러오기" })
+    .click();
+  await click("실행");
+  await a.locator(".console pre").getByText("1", { exact: true }).waitFor();
   await click("제출");
-  await a.getByText(/정답!/).waitFor();
+  await a.locator(".checking").waitFor();
+  assert.equal(await a.locator(".judge .verdict").count(), 0);
+  await a.screenshot({ path: ".test-judging.png" });
+  await a.getByText(/정답!/).waitFor({ timeout: 60000 });
+  assert.equal(await a.locator(".judge tbody tr .ok").count(), 5);
+  console.log("NumPy server grade 5/5");
   await t.locator("td").getByText("100", { exact: true }).waitFor();
   await t.screenshot({ path: ".test-dashboard.png" });
-  await b.locator(".judge").getByText("100", { exact: true }).waitFor();
+  await b.locator(".rankings tbody tr").first().waitFor();
+  assert.equal(await b.locator(".rankings tbody tr").count(), 1);
   await b.screenshot({ path: ".test-stats.png" });
-  await b.locator("select").selectOption("bytes");
-  assert.match(await b.locator(".judge tbody tr").first().innerText(), /8 B/);
-  await b.getByLabel("정답만").check();
-  assert.equal(await b.locator(".judge tbody tr").count(), 1);
+  await b.getByRole("button", { name: /코드 길이.*정렬/ }).click();
+  await b.getByRole("tab", { name: "제출 현황" }).click();
+  assert.equal(await b.locator(".rankings tbody tr").count(), 2);
+  await hit(b, "← 문제로 돌아가기");
   await click("팝업 닫기");
   await click("제출 기록");
-  assert.equal(await a.locator("dialog[open] tbody tr").count(), 2);
+  await a.getByText("코드 보기", { exact: true }).last().click();
+  assert.equal(
+    await a.locator(".source-code").innerText(),
+    "print(int(input().split()[0]))",
+  );
   await click("닫기");
-  await t.getByText("입장 QR").click();
-  await t.locator(".qr img").waitFor();
-  console.log("AC ok");
+  await code("print(999)");
+  await t.locator("tbody tr").first().locator(".chart").click();
+  await t.locator(".review pre").getByText("print(999)").waitFor();
+  await t.locator(".review").getByText(/40점/).click();
+  await t
+    .locator(".review pre")
+    .getByText("print(int(input().split()[0]))")
+    .waitFor();
+  const c = await page();
+  await login(c, 1, first);
+  await a.getByText("이전 접속이 종료되었습니다.").waitFor();
+  await c.getByText("999", { exact: true }).first().waitFor();
+  await login(a, 1, first);
+  await a.locator(".monaco-editor").waitFor();
+  console.log("stats, draft, history, takeover ok");
   await code("while True: pass");
+  await click("테스트 케이스");
+  await click("전체 실행");
+  await practice.getByRole("button", { name: "중지" }).click();
+  await practice.getByText("실행을 중지했어요.").waitFor();
+  await click("테스트 닫기");
   await click("실행");
   await a.getByText(/시간 초과/).waitFor();
   await code("print(42)");
   await click("실행");
-  await a.locator("pre").getByText("42", { exact: true }).waitFor();
+  await a.locator(".console pre").getByText("42", { exact: true }).waitFor();
   console.log("timeout recovery ok");
   await click("2단계");
-  await a.getByText("남은 응원봉은 몇 개?", { exact: true }).last().waitFor();
+  await a.getByText("또 처음부터라고?", { exact: true }).last().waitFor();
   await a.screenshot({ path: ".test-next.png" });
   assert.ok(await b.getByLabel("2단계", { exact: true }).isDisabled());
   await a.reload();
   await a.locator(".monaco-editor").waitFor();
   for (const [i, solution] of [
-    "n,k=map(int,input().split())\\nprint((-n)%k)",
+    readFileSync("problems/rezero/solution.py", "utf8"),
     "n=int(input())\\nprint(n*(n-1)//2)",
-    "import math\\nprint(math.lcm(*map(int,input().split())))",
+    readFileSync("problems/hitori/solution.py", "utf8"),
   ].entries()) {
+    await expectEmpty();
     await a.locator(".view-lines").click({ position: { x: 42, y: 10 } });
     await a.keyboard.press("Control+a");
-    await a.keyboard.insertText(solution.replaceAll("\\n", "\n"));
+    if (i === 1) await a.keyboard.insertText(solution.replaceAll("\\n", "\n"));
+    else
+      await a.evaluate((src) => {
+        const clipboardData = new DataTransfer();
+        clipboardData.setData("text/plain", src);
+        document.activeElement.dispatchEvent(
+          new ClipboardEvent("paste", {
+            bubbles: true,
+            cancelable: true,
+            clipboardData,
+          }),
+        );
+      }, solution);
+    if (i === 0) {
+      const samples = [stages[1].tests[0], ...stages[1].extraSamples];
+      for (const [index, [input, expected]] of samples.entries()) {
+        await click(`예제 ${index + 1} 불러오기`);
+        assert.equal(await a.locator(".console textarea").inputValue(), input);
+        await click("실행");
+        await a
+          .locator(".console pre")
+          .getByText(expected, { exact: true })
+          .waitFor();
+        if (!index) await a.screenshot({ path: ".test-rezero-example.png" });
+      }
+      console.log("Re:Zero samples 3/3");
+    }
+    if (i === 2) {
+      await a
+        .locator("aside h1")
+        .filter({ hasText: "고토 히토리의 최악의 망상" })
+        .waitFor();
+      assert.ok(!(await a.locator("aside").innerText()).includes("N과 K"));
+      await a.screenshot({ path: ".test-hitori.png" });
+      for (const n of [1, 2, 3]) {
+        const sample = (ext) =>
+          readFileSync(`problems/hitori/tests/sample${n}.${ext}`, "utf8")
+            .trim()
+            .replaceAll("\r\n", "\n");
+        await click(`예제 ${n} 불러오기`);
+        assert.equal(
+          await a.locator(".console textarea").inputValue(),
+          sample("in"),
+        );
+        await click("실행");
+        await a.waitForFunction(
+          () =>
+            !document
+              .querySelector(".console pre")
+              .innerText.includes("실행 중"),
+        );
+        assert.equal(
+          await a.locator(".console pre").innerText(),
+          sample("out"),
+        );
+        if (n === 1) await a.screenshot({ path: ".test-hitori-example.png" });
+      }
+      console.log("Hitori samples 3/3");
+    }
     await click("제출");
     await a.getByText("정답!", { exact: true }).waitFor();
     await click(i === 2 ? "모든 단계 완료" : "다음 단계");
   }
   t.on("dialog", (d) => d.accept());
-  await t.getByText("수업 일시정지").click();
-  await a.getByText("수업 시작 대기 중").waitFor();
-  await t.getByText("수업 시작", { exact: true }).click();
+  await hit(t, "수업 일시정지");
+  await a.getByText("수업 일시정지").waitFor();
+  await hit(t, "수업 재개");
   await a.locator(".monaco-editor").waitFor();
-  console.log("4 stages and pause ok");
+  console.log("all stages ok");
+  await hit(t, "수업 종료");
+  await a.getByText(/400 \/ 400점/).waitFor();
+  await a.getByText("올클리어상").waitFor();
+  await a
+    .locator(".place1")
+    .evaluate((el) =>
+      Promise.all(el.getAnimations().map((anim) => anim.finished)),
+    );
+  await a.screenshot({ path: ".test-encore.png", fullPage: true });
+  await b.setViewportSize({ width: 390, height: 844 });
+  await b.getByText("오늘의 라이브 결과").waitFor();
+  assert.ok(
+    await b.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
+  );
+  const csv = t.waitForEvent("download");
+  await hit(t, "결과 CSV 저장");
+  assert.equal((await csv).suggestedFilename(), "AC-수업결과.csv");
+  await hit(t, "종료 취소");
+  await a.locator(".monaco-editor").waitFor();
+  await t.setViewportSize({ width: 1024, height: 768 });
+  await t.screenshot({ path: ".test-analysis.png", fullPage: true });
+  console.log("final, mobile, export, undo ok");
+  await a.context().setOffline(true);
+  await a.locator(".offline").waitFor({ timeout: 55000 });
+  await a.locator(".view-lines").click({ position: { x: 42, y: 10 } });
+  await a.keyboard.press("Control+a");
+  await a.keyboard.insertText("print(67890)");
+  await a.context().setOffline(false);
+  await a.getByText(/저장됨 ·/).waitFor();
+  await a.reload();
+  await a.getByText("67890", { exact: true }).first().waitFor();
+  console.log("offline edit reconnected and persisted");
+} catch (e) {
+  for (const p of browser.contexts().flatMap((c) => c.pages()))
+    console.error((await p.locator("body").innerText()).slice(0, 300));
+  throw e;
 } finally {
   await browser?.close();
   server.kill();

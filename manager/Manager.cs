@@ -20,6 +20,7 @@ class Manager {
  static string host="127.0.0.1",pass="",err="";
  static string url {get{return "http://"+host+":4173";}}
  static bool smoke;
+ static string classPin="";
  static TextBlock T(string n){return (TextBlock)win.FindName(n);}
  static Button B(string n){return (Button)win.FindName(n);}
  static Image QR {get{return (Image)win.FindName("Qr");}}
@@ -68,7 +69,7 @@ class Manager {
  static void Line(string line){
  var f=line.Split('|');
  if(f[0]=="READY"){
- T("Address").Text=f[4];pass=f[2];T("Pin").Text="수업 암호   "+f[1];
+ T("Address").Text=f[4];pass=f[2];classPin=f[1];T("Pin").Text="수업 암호 보기";
  var img=new BitmapImage();img.BeginInit();img.CacheOption=BitmapCacheOption.OnLoad;
  img.StreamSource=new MemoryStream(Convert.FromBase64String(f[3]));img.EndInit();
  QR.Source=img;T("Hint").Visibility=Visibility.Hidden;Controls(true);
@@ -83,7 +84,7 @@ class Manager {
  child.StandardInput.WriteLine("csv");
  }
  }else if(f[0]=="STATUS"){
- T("Count").Text="접속  "+f[1]+"명";T("Phase").Text=f[2]=="1"?"수업 진행 중":"수업 대기";
+ T("Count").Text="접속  "+f[1]+"명";T("Phase").Text=f[2]=="ended"?"수업 종료":f[2]=="paused"?"일시정지":f[2]=="1"?"수업 진행 중":"수업 대기";
  }else if(f[0]=="CSV"){
  Info("수업 기록 저장 완료   "+Path.GetFileName(f[1]));
  if(smoke){File.WriteAllText(Path.Combine(data,"pass.txt"),"ok");win.Close();}
@@ -117,6 +118,8 @@ class Manager {
  using(var file=File.OpenRead(Path.Combine(app,"window.xaml")))win=(Window)XamlReader.Load(file);
  if(smoke){data=Path.Combine(root,".smoke");win.ShowInTaskbar=false;win.Opacity=0;}
  Controls(false);Refresh();
+ T("Pin").Cursor=System.Windows.Input.Cursors.Hand;
+ T("Pin").MouseLeftButtonUp+=delegate{if(child!=null&&pass!="")T("Pin").Text=T("Pin").Text=="수업 암호 보기"?"수업 암호   "+classPin:"수업 암호 보기";};
  B("Network").Click+=delegate{B("Network").ContextMenu.PlacementTarget=B("Network");B("Network").ContextMenu.IsOpen=true;};
  B("Refresh").Click+=delegate{Refresh();};
  B("Power").Click+=delegate{if(child==null)Start();else if(Confirm())Stop();};

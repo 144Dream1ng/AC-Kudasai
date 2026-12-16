@@ -2,6 +2,7 @@ importScripts("/py/pyodide.js");
 let py;
 async function init() {
   py = await loadPyodide({ indexURL: "/py/" });
+  await py.loadPackage("numpy");
   postMessage({ ready: true });
 }
 init().catch((e) => postMessage({ error: String(e) }));

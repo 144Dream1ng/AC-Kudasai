@@ -1,0 +1,22 @@
+[
+  [
+    "8\nEXP 100\nSAVE\nEXP 50\nDIE\nEXP 30\nDIE\nEXP 200\nSAVE",
+    "300 80 2"
+  ],
+  [
+    "1\nDIE",
+    "0 0 1"
+  ],
+  [
+    "6\nEXP 15\nDIE\nDIE\nEXP 40\nSAVE\nEXP 7",
+    "47 15 2"
+  ],
+  [
+    "10\nEXP 20\nSAVE\nEXP 8\nDIE\nEXP 11\nSAVE\nEXP 6\nDIE\nDIE\nEXP 4",
+    "35 14 3"
+  ],
+  [
+    "5\nSAVE\nEXP 1000000\nSAVE\nSAVE\nEXP 1",
+    "1000001 0 0"
+  ]
+]

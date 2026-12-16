@@ -1,0 +1,289 @@
+.theme-switch {
+  padding: 7px 12px;
+  border: 1px solid var(--line);
+  background: #252535;
+  color: #ede9fc;
+  font-size: 12px;
+  font-weight: 600;
+  border-radius: 18px;
+  flex: none;
+}
+.theme-switch svg {
+  color: var(--violet);
+}
+.gate > .theme-switch {
+  position: absolute;
+  top: 16px;
+  right: 20px;
+}
+.gate {
+  padding-top: 60px;
+}
+.numpy-info {
+  padding: 8px 14px;
+  background: #312840;
+  color: #e3d6ff;
+  font-size: 12px;
+}
+@media (max-width: 920px) {
+  header .theme-switch span {
+    display: none;
+  }
+  header .theme-switch {
+    padding: 7px;
+  }
+}
+@media (max-width: 440px) {
+  header .logo {
+    font-size: 17px;
+  }
+  header b {
+    padding: 5px 7px;
+    max-width: 25vw;
+  }
+  header .theme-switch {
+    margin: 0 4px;
+  }
+}
+:root[data-theme="light"] {
+  color-scheme: light;
+  --line: #dedeea;
+  --muted: #62617b;
+  --pink: #ae2368;
+  --violet: #6742b6;
+  --ink: #24233a;
+  --sub: #49485f;
+  --wash: #f5f5fb;
+  --tint: #eeeafa;
+  color: var(--ink);
+}
+[data-theme="light"] {
+  body {
+    background: #f2f3f9;
+  }
+  header,
+  .desk nav,
+  article,
+  aside,
+  .ide,
+  dialog,
+  .theme-switch {
+    background: white;
+    color: var(--ink);
+  }
+  .theme-switch:hover,
+  button:not(.primary):not(:disabled):hover {
+    background-color: #ebe7f8;
+    color: #4e3187;
+  }
+  .gate {
+    background:
+      radial-gradient(ellipse at 50% 25%, #fce6f5, transparent 60%),
+      radial-gradient(#ddd9ec 1px, transparent 1px) center/24px 24px,
+      #f7f7fc;
+  }
+  .gate article {
+    box-shadow: 0 25px 80px #43325c19;
+    border-color: var(--line);
+  }
+  .poster,
+  .banner {
+    color: white;
+    --pink: #ff95c6;
+  }
+  .poster .logo {
+    color: white;
+  }
+  header .logo,
+  header b,
+  .scroll b,
+  .practice-list b,
+  .backups summary:hover,
+  a:hover {
+    color: var(--ink);
+  }
+  header b,
+  .teams span,
+  .chart,
+  .mine {
+    background: var(--tint);
+    color: #533597;
+  }
+  .ok {
+    color: #087452;
+  }
+  .bad,
+  .failure h3 {
+    color: #bf2647;
+  }
+  .strip,
+  .dock,
+  footer,
+  .console,
+  .box,
+  details,
+  .practice-list section,
+  th {
+    background: var(--wash);
+    border-color: var(--line);
+  }
+  .box,
+  details,
+  .case-fields,
+  .practice-head p,
+  .practice > p,
+  .scroll p,
+  .scroll p code,
+  label,
+  .desk .switcher,
+  .step,
+  nav p,
+  .verdict p,
+  .hint,
+  .backups,
+  th {
+    color: var(--sub);
+  }
+  .scroll {
+    scrollbar-color: #c3bfd5 transparent;
+  }
+  em {
+    color: var(--pink);
+  }
+  input,
+  .team-select,
+  .filters select,
+  textarea,
+  pre,
+  .source-code,
+  .review pre {
+    background: #fff;
+    color: var(--ink);
+    border-color: #cfcfe0;
+  }
+  input:focus,
+  textarea:focus,
+  .team-select:focus {
+    border-color: var(--violet);
+  }
+  .step span,
+  .board button,
+  footer button,
+  .practice-actions button,
+  dialog {
+    border-color: #d4d1e4;
+  }
+  .step[aria-current] {
+    background: #fbe6f2;
+    color: #802153;
+  }
+  .step[aria-current] span {
+    color: white;
+  }
+  .step.done span {
+    color: #096c50;
+    background: #cef5e5;
+  }
+  .step:after {
+    background: var(--line);
+  }
+  .step:disabled {
+    opacity: 0.73;
+  }
+  .verdict,
+  .numpy-info {
+    background: linear-gradient(120deg, #fff0f7, #efedfe);
+    color: #593d8f;
+  }
+  .practice {
+    box-shadow: 0 24px 90px #22153c38;
+  }
+  dialog::backdrop {
+    background: #24223c66;
+  }
+  .practice-open {
+    background: var(--tint);
+  }
+  .offline,
+  .place,
+  .place small {
+    color: white;
+  }
+  .finale {
+    background:
+      radial-gradient(ellipse at 50% 120%, #f6bbda, transparent 65%),
+      radial-gradient(#ded5eb 1px, transparent 1px) center/20px 20px,
+      #faf7ff;
+  }
+  .roster,
+  .rankings {
+    --rp-bg: #fff;
+    --rp-panel: #f7f6fc;
+    --rp-panel-strong: #eeeaf8;
+    --rp-border: #ded9e9;
+    --rp-border-strong: #b68ec8;
+    --rp-text: var(--ink);
+    --rp-muted: var(--muted);
+    --rp-text-soft: var(--sub);
+    --rp-accent: var(--pink);
+    --rp-danger: #ad2341;
+    background: white;
+    color: var(--ink);
+  }
+  .roster-team,
+  .roster-tool-card,
+  .rankings-tabs,
+  .rankings-sort,
+  .rankings-table thead th {
+    background: var(--wash);
+    box-shadow: none;
+  }
+  .rankings-table-wrap,
+  .roster-input,
+  .roster-select,
+  .roster-textarea,
+  .roster-select option {
+    background: #fff;
+    color: var(--ink);
+    border-color: var(--line);
+  }
+  .rankings-table th.rankings-col-active {
+    background: var(--tint);
+    color: var(--violet);
+  }
+  .roster-title,
+  .rankings-title,
+  .rankings-person > span:first-child,
+  .roster-tool-title,
+  .roster-empty-title,
+  .rankings-empty-title,
+  .rankings-table thead th,
+  .roster-tool-desc strong {
+    color: var(--ink);
+  }
+  .rankings-rank-badge[data-rank],
+  .rankings-eyebrow,
+  .roster-eyebrow,
+  .rankings-chip,
+  .roster-chip,
+  .roster-btn-secondary,
+  .roster-add-member,
+  .roster-badge,
+  .roster-notice-success {
+    color: #892257;
+  }
+  .roster-icon-btn,
+  .roster-notice-error,
+  .roster-btn-danger {
+    color: #aa1c43;
+  }
+  .rankings-tab:hover,
+  .rankings-sort-btn:hover {
+    color: #56348c;
+  }
+  .board .primary,
+  footer .primary,
+  .practice-actions .primary {
+    border-color: transparent;
+  }
+}

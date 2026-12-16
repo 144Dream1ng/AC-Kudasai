@@ -1,4 +1,10 @@
+import { Analysis, Backups, Encore, type Report } from "./Encore";
+import Practice from "./Practice";
+import Roster from "./Roster";
+import Rankings from "./Rankings";
 import {
+  Sun,
+  Moon,
   PanelLeft,
   Lock,
   ChevronRight,
@@ -36,17 +42,54 @@ import {
 } from "lucide-react";
 import "@fontsource-variable/noto-sans-kr";
 import "./ui.css";
+import "./classroom.css";
+import "./theme.css";
+const isLight = () => document.documentElement.dataset.theme === "light";
+let applyEditorTheme: (() => void) | undefined;
+function ThemeButton() {
+  const [light, setLight] = state(isLight);
+  const title = light ? "다크 모드" : "화이트 모드";
+  return (
+    <button
+      type="button"
+      className="theme-switch"
+      title={title}
+      aria-label={title}
+      onClick={() => {
+        const theme = light ? "dark" : "light";
+        document.documentElement.dataset.theme = theme;
+        try {
+          localStorage.setItem("ac-theme", theme);
+        } catch {}
+        setLight(!light);
+        applyEditorTheme?.();
+      }}
+    >
+      {light ? <Moon /> : <Sun />}
+      <span>{title}</span>
+    </button>
+  );
+}
 const teacher = location.pathname === "/teacher";
 const uuid = () =>
   Array.from(crypto.getRandomValues(new Uint8Array(18)), (b) =>
     b.toString(16).padStart(2, "0"),
   ).join("");
-const token = (localStorage.acToken ||= uuid());
+const token = sessionStorage.acToken || "";
 const socket = io({
   autoConnect: false,
   auth: teacher ? { teacher: sessionStorage.teacher } : { token },
 });
-type Row = {
+type Team = {
+  id: string;
+  name: string;
+  members: { id: string; name: string; num?: number }[];
+};
+export type Row = {
+  counts: { stage: number; n: number; success: number | null }[];
+  id: string;
+  num: number;
+  started: number | null;
   name: string;
   best: (number | null)[];
   team: string;
@@ -65,22 +108,28 @@ type Stage = {
   question: string;
   tests: string[][];
   vars: string;
+  inputDescription?: string;
+  limits?: string[];
+  extraSamples?: string[][];
+  explanations?: string[];
 };
 type Attempt = {
+  id: string;
+  submission: string;
   name: string;
   team: string;
   stage: number;
   score: number;
   stamp: number;
-  ms: number | null;
-  bytes: number | null;
+  ms: number;
+  bytes: number;
 };
 type Progress = {
   best: (number | null)[];
   stages: Stage[];
   history: Attempt[];
 };
-const teams = ["A", "B", "C", "D"];
+
 const ms = (value: number | null) =>
   value === null ? "—" : value.toFixed(2) + " ms";
 const bytes = (value: number | null) =>
@@ -92,23 +141,24 @@ function Logo() {
     </strong>
   );
 }
+const ask = (event: string, q: unknown) =>
+  socket.timeout(10000).emitWithAck(event, q);
 function Gate({
+  teams,
   msg,
   connected,
-  previous,
 }: {
+  teams: Team[];
   msg: string;
   connected: boolean;
-  previous: string;
 }) {
-  const [name, set] = state(previous),
-    [pin, setPin] = state(""),
-    [team, choose] = state("");
-  useEffect(() => {
-    if (previous) set(previous);
-  }, [previous]);
+  const [team, choose] = state(""),
+    [id, set] = state(""),
+    [code, pin] = state("");
+  const members = teams.find((t) => t.id === team)?.members || [];
   return (
     <main className="gate">
+      <ThemeButton />
       <article>
         <div className="poster">
           <div className="tag">★　STUDENT LIVE　 /　2026</div>
@@ -119,69 +169,84 @@ function Gate({
           onSubmit={(e) => {
             e.preventDefault();
             if (teacher) {
-              sessionStorage.teacher = name;
-              socket.auth = { teacher: name };
+              sessionStorage.teacher = code;
+              socket.auth = { teacher: code };
               socket.disconnect().connect();
-            } else socket.emit("join", { name, pin, team });
+            } else socket.emit("login", { id, team, code });
           }}
         >
-          <h2>{teacher ? "강사 현황판" : "수업에 입장하기"}</h2>
-          <p>
-            {teacher
-              ? "강사 전용 비밀번호를 입력해 주세요."
-              : "수업에서 사용할 닉네임을 정해 주세요."}
-          </p>
-          <input
-            readOnly={!!previous}
-            autoFocus
-            required
-            maxLength={teacher ? 128 : 14}
-            type={teacher ? "password" : "text"}
-            placeholder={teacher ? "비밀번호" : "닉네임 입력"}
-            value={name}
-            onChange={(e) => set(e.target.value)}
-          />
+          <h2>{teacher ? "강사 현황판" : "학생 로그인"}</h2>
           {!teacher && (
             <>
+              <p>
+                {teams.length
+                  ? "내 팀과 이름을 선택해 주세요."
+                  : "강사가 명단을 등록하면 여기에 표시돼요."}
+              </p>
               <select
                 className="team-select"
-                aria-label="팀 선택"
                 required
+                aria-label="팀 선택"
                 value={team}
-                onChange={(e) => choose(e.target.value)}
+                onChange={(e) => {
+                  choose(e.target.value);
+                  set("");
+                  pin("");
+                }}
               >
-                <option value="" disabled>
-                  팀 선택
-                </option>
+                <option value="">팀 선택</option>
                 {teams.map((t) => (
-                  <option key={t} value={t}>
-                    {t}팀
+                  <option value={t.id} key={t.id}>
+                    {t.name}
                   </option>
                 ))}
               </select>
-              <input
-                type="password"
-                autoComplete="off"
-                placeholder="수업 비밀번호"
-                value={pin}
-                onChange={(e) => setPin(e.target.value)}
+              <select
+                className="team-select"
                 required
-              />
+                disabled={!team}
+                aria-label="이름 선택"
+                value={id}
+                onChange={(e) => set(e.target.value)}
+              >
+                <option value="">이름 선택</option>
+                {members.map((m) => (
+                  <option value={m.id} key={m.id}>
+                    {m.name}
+                    {members.filter((v) => v.name === m.name).length > 1
+                      ? " · " + m.num + "번"
+                      : ""}
+                  </option>
+                ))}
+              </select>
             </>
           )}
+          <input
+            autoComplete="off"
+            type="password"
+            required
+            placeholder={teacher ? "강사 비밀번호" : "개인 코드 4자리"}
+            inputMode={teacher ? "text" : "numeric"}
+            maxLength={teacher ? 128 : 4}
+            value={code}
+            onChange={(e) =>
+              pin(teacher ? e.target.value : e.target.value.replace(/\D/g, ""))
+            }
+          />
           {msg && <p className="bad">{msg}</p>}
           <button
             className="primary"
             disabled={
-              !connected || !name.trim() || (!teacher && (!team || !pin))
+              !connected || !code || (!teacher && (!id || code.length !== 4))
             }
           >
-            {connected ? (teacher ? "현황판 열기" : "입장하기") : "연결 중…"}
-            <ArrowRight size={18} />
+            {connected ? (teacher ? "현황판 열기" : "로그인") : "연결 중…"}
+            <ArrowRight />
           </button>
           {!teacher && (
             <a href="/teacher">
-              <LockKeyhole size={13} /> 강사 입장
+              <LockKeyhole />
+              강사 입장
             </a>
           )}
         </form>
@@ -189,21 +254,115 @@ function Gate({
     </main>
   );
 }
+function Review({ student, close }: { student: Row; close: () => void }) {
+  const [stage, choose] = state(1),
+    [data, update] = state<{
+      draft?: { code: string; stamp: number };
+      history: Attempt[];
+    }>({ history: [] }),
+    [src, set] = state<string | null>(null);
+  useEffect(() => {
+    let alive = true;
+    const load = () =>
+      ask("inspect", { id: student.id, stage })
+        .then((r) => {
+          if (alive) update(r);
+        })
+        .catch(() => {});
+    load();
+    const timer = setInterval(load, 2000);
+    return () => {
+      alive = false;
+      clearInterval(timer);
+    };
+  }, [stage, student.id]);
+  return (
+    <article className="review">
+      <div className="row">
+        <h2>
+          {student.team} · {student.name}
+        </h2>
+        <span className="spacer" />
+        <button onClick={close}>닫기</button>
+      </div>
+      <div className="row">
+        {[1, 2, 3, 4].map((n) => (
+          <button
+            key={n}
+            className={stage === n ? "primary" : ""}
+            onClick={() => {
+              choose(n);
+              set(null);
+              update({ history: [] });
+            }}
+          >
+            {n}단계
+          </button>
+        ))}
+      </div>
+      <h3>{src === null ? "현재 작성 코드" : "제출 당시 코드"}</h3>
+      <pre>{src ?? data.draft?.code ?? "아직 저장한 코드가 없어요."}</pre>
+      <button onClick={() => set(null)}>최신 초안 보기</button>
+      <h3>제출 기록</h3>
+      {data.history.map((h) => (
+        <button
+          key={h.submission}
+          onClick={async () =>
+            set(
+              await ask("source", { id: student.id, submission: h.submission }),
+            )
+          }
+        >
+          {new Date(h.stamp).toLocaleString("ko-KR")} · {h.score}점
+        </button>
+      ))}
+    </article>
+  );
+}
 function Board({
+  result,
+  files,
+  connected,
   rows,
+  teams,
   active,
   pin,
 }: {
+  result: Report | null;
+  files: string[];
+  connected: boolean;
   rows: Row[];
+  teams: Team[];
   active: boolean;
   pin: string;
 }) {
+  const [editing, edit] = state(false),
+    [reveal, toggle] = state(false),
+    [codes, display] = state<Record<string, string>>({}),
+    [student, review] = state<Row | null>(null);
+  async function code(id: string, reset = false) {
+    if (reset && !confirm("기존 코드와 접속 권한을 해제하고 재발급할까요?"))
+      return;
+    const value = await ask("code", { id, reset });
+    display((prev) => ({ ...prev, [id]: value }));
+  }
   const [qr, set] = state("");
   const local = ["localhost", "127.0.0.1"].includes(location.hostname);
   return (
     <main className="board">
       <section className="row">
         <h1>수업 현황판</h1>
+        <button
+          disabled={!!result}
+          className="primary"
+          onClick={() => {
+            display({});
+            toggle(false);
+            edit(!editing);
+          }}
+        >
+          {editing ? "현황판으로" : "명단 관리"}
+        </button>
         <button
           onClick={async () =>
             set(
@@ -230,28 +389,54 @@ function Board({
       <article className="control">
         <div>
           <small>수업 비밀번호</small>
-          <strong>{pin}</strong>
+          <button onClick={() => toggle(!reveal)}>
+            <strong>{reveal ? pin : "••••••"}</strong>
+            {reveal ? "숨김" : "보기"}
+          </button>
         </div>
         <div className="teams">
           {teams.map((t) => (
-            <span key={t}>
-              {t}팀　{rows.filter((r) => r.online && r.team === t).length}명
+            <span key={t.id}>
+              {t.name} · 접속{" "}
+              {rows.filter((r) => r.online && r.team === t.name).length}명
             </span>
           ))}
         </div>
+        {!result && (
+          <button
+            disabled={!connected}
+            className="primary"
+            onClick={() => {
+              if (!active || confirm("수업을 일시정지할까요?"))
+                socket.emit("pause", active);
+            }}
+          >
+            {active ? "수업 일시정지" : "수업 재개"}
+          </button>
+        )}
         <button
-          className="primary"
+          disabled={!connected}
+          className="finish"
           onClick={() => {
             if (
-              !active ||
-              confirm("전체 학생이 대기실로 돌아가요. 진행 기록은 유지돼요.")
+              confirm(
+                result
+                  ? "종료를 취소하고 이전 수업 상태로 돌아갈까요?"
+                  : "진행 중인 채점을 중단하고 학생들에게 결과를 공개할까요?",
+              )
             )
-              socket.emit("switch", !active);
+              socket.emit("finish", !result);
           }}
         >
-          {active ? "수업 일시정지" : "수업 시작"}
+          {result ? "종료 취소" : "수업 종료"}
         </button>
       </article>
+      <Backups
+        files={files}
+        canRestore={connected && (!active || !!result)}
+        run={(name) => ask("backup", name)}
+      />
+      {result && <Encore result={result} />}
       {qr && (
         <article className="qr">
           <img src={qr} />
@@ -261,10 +446,31 @@ function Board({
           )}
         </article>
       )}
+      <div hidden={!editing}>
+        <Roster
+          teams={teams}
+          save={async (next) => {
+            const ids = new Set(
+              next.flatMap((t) => t.members.map((m) => m.id)),
+            );
+            if (
+              rows.some((r) => !ids.has(r.id)) &&
+              !confirm(
+                "빠진 학생은 접속이 해제되고 명단에서 제외됩니다. 저장할까요?",
+              )
+            )
+              return "저장을 취소했습니다.";
+            return await ask("roster", next);
+          }}
+        />
+      </div>
+      {student && (
+        <Review key={student.id} student={student} close={() => review(null)} />
+      )}
       <div className="stats">
         {[
           ["접속 중", rows.filter((r) => r.online).length],
-          ["참여 학생", rows.length],
+          ["등록 학생", rows.length],
           ["제출 완료", rows.filter((r) => r.attempts).length],
           ["전 단계 완료", rows.filter((r) => r.solved === 4).length],
         ].map(([k, n]) => (
@@ -274,13 +480,24 @@ function Board({
           </article>
         ))}
       </div>
+      <Analysis
+        rows={rows}
+        active={active && !result}
+        inspect={(r) => {
+          review(r);
+          requestAnimationFrame(() =>
+            document.querySelector(".review")?.scrollIntoView(),
+          );
+        }}
+      />
       <h3>학생별 진행 상황</h3>
       <article>
         <table>
           <thead>
             <tr>
               {[
-                "닉네임",
+                "이름",
+                "개인 코드",
                 "접속 상태",
                 "팀",
                 "1단계",
@@ -296,12 +513,48 @@ function Board({
           </thead>
           <tbody>
             {rows.map((r) => (
-              <tr key={r.name}>
-                <td>{r.name}</td>
-                <td className={r.online ? "ok" : ""}>
-                  {r.online ? "접속 중" : "오프라인"}
+              <tr key={r.id}>
+                <td>
+                  <button
+                    className="chart"
+                    onClick={() => {
+                      review(r);
+                      setTimeout(
+                        () =>
+                          document.querySelector(".review")?.scrollIntoView(),
+                        50,
+                      );
+                    }}
+                  >
+                    {r.name} · {r.num}번
+                  </button>
                 </td>
-                <td>{r.team}팀</td>
+                <td>
+                  <button
+                    onClick={() =>
+                      codes[r.id]
+                        ? display({ ...codes, [r.id]: "" })
+                        : code(r.id)
+                    }
+                  >
+                    {codes[r.id] || "코드 보기"}
+                  </button>
+                  <button onClick={() => code(r.id, true)}>재발급</button>
+                </td>
+                <td className={r.online ? "ok" : ""}>
+                  {r.online
+                    ? result
+                      ? "종료"
+                      : !active
+                        ? "일시정지"
+                        : r.solved === 4
+                          ? "완료"
+                          : r.started
+                            ? "풀이 중"
+                            : "대기 중"
+                    : "오프라인"}
+                </td>
+                <td>{r.team}</td>
                 {r.best.map((n, i) => (
                   <td key={i} className={n === 100 ? "ok" : ""}>
                     {n ?? "—"}
@@ -317,7 +570,7 @@ function Board({
         </table>
         {!rows.length && (
           <p className="empty">
-            <Users /> 학생들의 입장을 기다리고 있어요.
+            <Users /> 명단 관리에서 팀과 학생을 추가하세요.
           </p>
         )}
       </article>
@@ -353,26 +606,29 @@ function Problem({
   best,
   stage,
   showStats,
+  loadSample,
 }: {
+  loadSample: (input: string) => void;
   best: number | null;
   stage: Stage;
-  showStats: () => void;
+  showStats: (tab: "status" | "stats") => void;
 }) {
   return (
     <aside>
       <div className="strip">
         <BookOpen />
         문제 설명
-        <button className="chart" onClick={showStats}>
+        <button onClick={() => showStats("status")}>제출 현황</button>
+        <button className="chart" onClick={() => showStats("stats")}>
           <ChartNoAxesColumn />
-          제출 통계
+          통계
         </button>
         <span className="spacer" />
         <small>
           최고 점수　<b>{best === null ? "—" : best + " / 100"}</b>
         </small>
       </div>
-      <div className="scroll">
+      <div className="scroll statement">
         <div className="banner">
           <div className="tag">
             #100{stage.id}　 /　 STAGE 0{stage.id}
@@ -384,20 +640,46 @@ function Problem({
         <p>{stage.story}</p>
         <p>{stage.task}</p>
         <h3>입력</h3>
-        <p>
-          {stage.vars === "N"
-            ? "첫 줄에 정수 N이 주어집니다."
-            : "첫 줄에 두 정수 N과 K가 공백으로 구분되어 주어집니다."}
-          <br />
-          <code>1 ≤ {stage.vars} ≤ 1,000,000</code>
-        </p>
+        {stage.inputDescription ? (
+          <>
+            <p>{stage.inputDescription}</p>
+            <ul>
+              {stage.limits?.map((line) => (
+                <li key={line}>{line}</li>
+              ))}
+            </ul>
+          </>
+        ) : (
+          <p>
+            {stage.vars === "N"
+              ? "첫 줄에 정수 N이 주어집니다."
+              : "첫 줄에 두 정수 N과 K가 공백으로 구분되어 주어집니다."}
+            <br />
+            <code>1 ≤ {stage.vars} ≤ 1,000,000</code>
+          </p>
+        )}
         <h3>출력</h3>
         <p>{stage.output}</p>
-        <h3>예제 1</h3>
-        <div className="examples">
-          <CopyBox label="입력" value={stage.tests[0][0]} />
-          <CopyBox label="출력" value={stage.tests[0][1]} />
-        </div>
+        {[stage.tests[0], ...(stage.extraSamples ?? [])].map(
+          ([input, output], i) => (
+            <section key={i}>
+              <h3>예제 {i + 1}</h3>
+              <div className="examples">
+                <CopyBox label="입력" value={input} />
+                <CopyBox label="출력" value={output} />
+              </div>
+              {stage.extraSamples && (
+                <button
+                  className="sample-load"
+                  onClick={() => loadSample(input)}
+                >
+                  예제 {i + 1} 불러오기
+                </button>
+              )}
+              {stage.explanations?.[i] && <p>{stage.explanations[i]}</p>}
+            </section>
+          ),
+        )}
         <details>
           <summary>
             <Lightbulb />
@@ -407,81 +689,6 @@ function Problem({
         </details>
       </div>
     </aside>
-  );
-}
-function Statistics({ list, name }: { list: Attempt[]; name: string }) {
-  const [sort, order] = state<"stamp" | "ms" | "bytes">("stamp"),
-    [ac, filter] = state(false);
-  const rows = list
-    .filter((r) => !ac || r.score === 100)
-    .sort((a, b) =>
-      sort === "stamp"
-        ? b.stamp - a.stamp
-        : (a[sort] ?? Infinity) - (b[sort] ?? Infinity),
-    );
-  return (
-    <>
-      <div className="filters">
-        <label>
-          <input
-            type="checkbox"
-            checked={ac}
-            onChange={(e) => filter(e.target.checked)}
-          />{" "}
-          정답만
-        </label>
-        <select
-          aria-label="통계 정렬"
-          value={sort}
-          onChange={(e) => order(e.target.value as typeof sort)}
-        >
-          <option value="stamp">최신순</option>
-          <option value="bytes">짧은 코드순</option>
-          <option value="ms">빠른 실행순</option>
-        </select>
-      </div>
-      <p className="hint">
-        최근 200건 · UTF-8 코드 크기 · 5개 테스트 중 가장 긴 실행 시간입니다.
-        서버에서 채점하며 이전 기록에는 학생 PC 측정값이 포함될 수 있어요.
-      </p>
-      {rows.length ? (
-        <div className="tablewrap">
-          <table>
-            <thead>
-              <tr>
-                {[
-                  "닉네임",
-                  "팀",
-                  "점수",
-                  "코드 크기",
-                  "실행 시간",
-                  "제출 시각",
-                ].map((v) => (
-                  <th key={v}>{v}</th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map((v, i) => (
-                <tr key={i} className={v.name === name ? "mine" : ""}>
-                  <td>
-                    {v.name}
-                    {v.name === name ? " (나)" : ""}
-                  </td>
-                  <td>{v.team}</td>
-                  <td className={v.score === 100 ? "ok" : ""}>{v.score}</td>
-                  <td>{bytes(v.bytes)}</td>
-                  <td>{ms(v.ms)}</td>
-                  <td>{new Date(v.stamp).toLocaleTimeString("ko-KR")}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      ) : (
-        <p className="empty">표시할 제출이 없어요.</p>
-      )}
-    </>
   );
 }
 type Result = {
@@ -566,12 +773,10 @@ function Workspace({
   go: (n: number) => void;
   unlocked: boolean;
 }) {
-  const samples = stage.tests,
-    key = "code" + (1000 + stage.id);
-  const starter =
-    stage.vars === "N"
-      ? "N = int(input())\n"
-      : "N, K = map(int, input().split())\n";
+  const samples = stage.tests;
+  const [page, view] = state<"stats" | "status" | null>(null),
+    [saved, label] = state("초안 불러오는 중"),
+    [past, read] = state<string | null>(null);
   const modal = useRef<HTMLDialogElement>(null);
   const [tab, select] = state(""),
     [length, measure] = state(0);
@@ -591,12 +796,48 @@ function Workspace({
     [out, print] = state(""),
     [results, grade] = state<Result[]>([]),
     [open, expand] = state(true),
+    [numpy, useNumpy] = state(false),
     [loaded, load] = state(false);
+  const [caseNumber, setCaseNumber] = state(0);
   const running = useRef(0);
   useEffect(() => {
+    const localKey = "pending:" + sessionStorage.acToken + ":" + stage.id;
     let alive = true;
+    let timer: number | undefined,
+      dirty = false,
+      version = 0;
+    function flush() {
+      if (!dirty || !socket.connected || !editor.current) return;
+      const v = version,
+        code = editor.current.getValue();
+      if (new TextEncoder().encode(code).length > 32768) {
+        label("저장 한도 32 KiB 초과");
+        return;
+      }
+      ask("draft", { stage: stage.id, code })
+        .then((ok) => {
+          if (ok && sessionStorage.getItem(localKey) === code)
+            sessionStorage.removeItem(localKey);
+          if (v !== version || !alive) return;
+          dirty = !ok;
+          label(ok ? "저장됨" : "저장 실패");
+        })
+        .catch(() => {
+          if (alive) label("저장 대기 중");
+        });
+    }
+    const interval = window.setInterval(flush, 3000);
+    window.addEventListener("pagehide", flush);
     if (!worker) boot();
     (async () => {
+      const draft = await ask("load", stage.id).catch(() => undefined);
+      if (!alive) return;
+      if (draft === undefined) {
+        label("초안 로드 실패 · 새로고침");
+        return;
+      }
+      const pending = sessionStorage.getItem(localKey);
+      label(pending !== null ? "초안 복구 중" : "저장 준비");
       const [m, { default: WorkerClass }] = await Promise.all([
         import("monaco-editor/esm/vs/editor/editor.api.js"),
         import("monaco-editor/esm/vs/editor/editor.worker?worker"),
@@ -619,10 +860,11 @@ function Workspace({
           "editorCursor.foreground": "#ff8bc2",
         },
       });
+      applyEditorTheme = () => m.editor.setTheme(isLight() ? "vs" : "concert");
       const ed = (editor.current = m.editor.create(ref.current!, {
-        value: localStorage[key] ?? starter,
+        value: pending ?? draft ?? "",
         language: "python",
-        theme: "concert",
+        theme: isLight() ? "vs" : "concert",
         automaticLayout: true,
         minimap: { enabled: false },
         fontSize: font,
@@ -635,14 +877,36 @@ function Workspace({
         fontFamily: "Consolas, monospace",
         ariaLabel: "파이썬 코드",
       }));
+      const checkImports = () =>
+        useNumpy(
+          /\b(?:from\s+numpy\b|import\s+[^\n;#]*\bnumpy\b)/.test(ed.getValue()),
+        );
+      checkImports();
       ed.onDidChangeModelContent(() => {
-        localStorage[key] = ed.getValue();
+        checkImports();
+        dirty = true;
+        try {
+          sessionStorage.setItem(localKey, ed.getValue());
+        } catch {}
+        version++;
+        label("저장 중…");
+        clearTimeout(timer);
+        timer = window.setTimeout(flush, 300);
       });
+      if (pending !== null) {
+        dirty = true;
+        flush();
+      }
       load(true);
     })();
     return () => {
+      flush();
+      clearTimeout(timer);
+      clearInterval(interval);
+      window.removeEventListener("pagehide", flush);
       alive = false;
       running.current++;
+      applyEditorTheme = undefined;
       editor.current?.dispose();
       worker?.terminate();
       worker = undefined;
@@ -678,15 +942,23 @@ function Workspace({
       if (new TextEncoder().encode(code).length > 32768)
         throw Error("제출 한도는 32 KiB예요.");
       const submission = uuid();
-      const notify = (ref: string, i: number) => {
-        if (submission === ref && id === running.current)
-          status("서버 채점 중 " + i + " / 5");
+      const notify = (ref: string, i: number, position?: number) => {
+        if (submission !== ref || id !== running.current) return;
+        setCaseNumber(i);
+        status(
+          i
+            ? "서버 채점 중 " + i + " / 5"
+            : position
+              ? "채점 대기 · " + position + "번째"
+              : "채점 준비 중…",
+        );
       };
+      setCaseNumber(0);
       status("서버 채점 대기 중…");
       socket.on("judging", notify);
       try {
         const reply = await socket
-          .timeout(120000)
+          .timeout(300000)
           .emitWithAck("submit", { submission, stage: stage.id, code });
         if (id !== running.current) return;
         if (reply.error) throw Error(reply.error);
@@ -697,7 +969,11 @@ function Workspace({
     } catch (e) {
       if (id === running.current) {
         modal.current?.close();
-        print(String(e));
+        print(
+          !socket.connected && submit
+            ? "연결이 끊겼어요. 재연결 후 제출 기록을 확인하세요."
+            : String(e),
+        );
       }
     } finally {
       if (id === running.current) status("");
@@ -706,286 +982,382 @@ function Workspace({
   const first = results.findIndex((r) => !r.pass),
     score = results.filter((r) => r.pass).length * 20;
   return (
-    <main
-      className="workspace"
-      style={{ "--left": width + "%" } as React.CSSProperties}
-    >
-      <Problem stage={stage} best={best} showStats={() => show("제출 통계")} />
-      <div
-        className="grip"
-        onPointerDown={(e) => e.currentTarget.setPointerCapture(e.pointerId)}
-        onPointerMove={(e) => {
-          if (e.currentTarget.hasPointerCapture(e.pointerId)) {
-            const box = e.currentTarget.parentElement!.getBoundingClientRect();
-            resize(
-              Math.min(
-                65,
-                Math.max(30, (100 * (e.clientX - box.left)) / box.width),
-              ),
-            );
-          }
-        }}
-      >
-        <GripVertical />
-      </div>
-      <section className="ide">
-        <div className="strip">
-          <CodeXml />
-          main.py
-          <span className="spacer" />
-          <small>Python 3</small>
-          <button
-            title="글자 작게"
-            onClick={() => {
-              size(Math.max(11, font - 1));
-              editor.current?.updateOptions({
-                fontSize: Math.max(11, font - 1),
-              });
-            }}
-          >
-            <Minus />
-          </button>
-          {font}
-          <button
-            title="글자 크게"
-            onClick={() => {
-              size(Math.min(26, font + 1));
-              editor.current?.updateOptions({
-                fontSize: Math.min(26, font + 1),
-              });
-            }}
-          >
-            <Plus />
-          </button>
-          <button
-            title="초기화"
-            onClick={() => {
-              if (confirm("작성한 코드를 초기화할까요?"))
-                editor.current?.setValue(starter);
-            }}
-          >
-            <RotateCcw />
-          </button>
+    <>
+      {page && (
+        <div className="report">
+          <div className="row">
+            <button className="chart" onClick={() => view(null)}>
+              ← 문제로 돌아가기
+            </button>
+            <b>
+              #100{stage.id}　{stage.title}
+            </b>
+          </div>
+          <Rankings list={stats} me={name} initial={page} />
         </div>
-        <div className="editor" ref={ref} />
-        <dialog ref={modal} className="judge" aria-label={tab}>
-          <div className="row title">
-            <div>
-              <small>
-                #100{stage.id}　 {stage.title}
-              </small>
-              <h2>{tab}</h2>
-            </div>
+      )}
+      <main
+        hidden={!!page}
+        className="workspace"
+        style={{ "--left": width + "%" } as React.CSSProperties}
+      >
+        <Problem
+          stage={stage}
+          best={best}
+          showStats={view}
+          loadSample={(value) => {
+            setInput(value);
+            print("");
+            expand(true);
+          }}
+        />
+        <div
+          className="grip"
+          onPointerDown={(e) => e.currentTarget.setPointerCapture(e.pointerId)}
+          onPointerMove={(e) => {
+            if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+              const box =
+                e.currentTarget.parentElement!.getBoundingClientRect();
+              resize(
+                Math.min(
+                  65,
+                  Math.max(30, (100 * (e.clientX - box.left)) / box.width),
+                ),
+              );
+            }
+          }}
+        >
+          <GripVertical />
+        </div>
+        <section className="ide">
+          <div className="strip">
+            <CodeXml />
+            main.py
             <span className="spacer" />
+            <small title="NumPy 2.2.5 · 실행, 개인 테스트, 제출 지원">
+              Python 3 · NumPy
+            </small>
             <button
-              aria-label="팝업 닫기"
-              onClick={() => modal.current?.close()}
+              title="글자 작게"
+              onClick={() => {
+                size(Math.max(11, font - 1));
+                editor.current?.updateOptions({
+                  fontSize: Math.max(11, font - 1),
+                });
+              }}
             >
-              <X />
+              <Minus />
+            </button>
+            {font}
+            <button
+              title="글자 크게"
+              onClick={() => {
+                size(Math.min(26, font + 1));
+                editor.current?.updateOptions({
+                  fontSize: Math.min(26, font + 1),
+                });
+              }}
+            >
+              <Plus />
+            </button>
+            <button
+              title="초기화"
+              onClick={() => {
+                if (confirm("작성한 코드를 초기화할까요?"))
+                  editor.current?.setValue("");
+              }}
+            >
+              <RotateCcw />
             </button>
           </div>
-          {tab === "제출 통계" ? (
-            <Statistics list={stats} name={name} />
-          ) : (
-            <>
-              <div className="verdict">
-                <div>
-                  <strong className={score === 100 ? "ok" : "pink"}>
-                    {busy
-                      ? busy
-                      : score === 100
-                        ? "정답!"
-                        : score
-                          ? "부분 정답"
-                          : "오답"}
-                  </strong>
-                  <p>
-                    {bytes(length)}　·　최대{" "}
-                    {ms(Math.max(0, ...results.map((r) => r.ms || 0)))}
-                  </p>
-                </div>
-                <b>
-                  {score} <small>/ 100</small>
-                </b>
+          <div className="editor" ref={ref} />
+          <dialog ref={modal} className="judge" aria-label={tab}>
+            <div className="row title">
+              <div>
+                <small>
+                  #100{stage.id}　 {stage.title}
+                </small>
+                <h2>{tab}</h2>
               </div>
-              <table className="cases">
+              <span className="spacer" />
+              <button
+                aria-label="팝업 닫기"
+                onClick={() => modal.current?.close()}
+              >
+                <X />
+              </button>
+            </div>
+            {
+              <>
+                {busy ? (
+                  <section className="checking" role="status">
+                    <strong>{busy}</strong>
+                    <progress
+                      max="5"
+                      value={caseNumber ? caseNumber - 1 : undefined}
+                    />
+                    <p>
+                      이 창을 닫아도 채점은 계속돼요. 결과는 제출 기록에서
+                      확인할 수 있어요.
+                    </p>
+                  </section>
+                ) : (
+                  <>
+                    <div key="done" className="verdict">
+                      <div>
+                        <strong className={score === 100 ? "ok" : "pink"}>
+                          {busy
+                            ? busy
+                            : score === 100
+                              ? "정답!"
+                              : score
+                                ? "부분 정답"
+                                : "오답"}
+                        </strong>
+                        <p>
+                          {bytes(length)}　·　최대{" "}
+                          {ms(Math.max(0, ...results.map((r) => r.ms || 0)))}
+                        </p>
+                      </div>
+                      <b>
+                        {score} <small>/ 100</small>
+                      </b>
+                    </div>
+                    <table className="cases">
+                      <thead>
+                        <tr>
+                          <th>테스트</th>
+                          <th>결과</th>
+                          <th>실행 시간</th>
+                          <th>점수</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {results.map((r, i) => (
+                          <tr key={i}>
+                            <td>#{i + 1}</td>
+                            <td className={r.pass ? "ok" : "bad"}>{r.kind}</td>
+                            <td>{ms(r.ms)}</td>
+                            <td>{r.pass ? 20 : 0} / 20</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                    {first >= 0 && (
+                      <div className="failure">
+                        <h3>첫 오답 #{first + 1}</h3>
+                        <div>
+                          <label>
+                            입력<pre>{results[first].input}</pre>
+                          </label>
+                          <label>
+                            예상 출력<pre>{results[first].expected}</pre>
+                          </label>
+                          <label>
+                            내 출력
+                            <pre>
+                              {results[first].error ||
+                                results[first].output ||
+                                "(출력 없음)"}
+                            </pre>
+                          </label>
+                        </div>
+                      </div>
+                    )}
+                  </>
+                )}
+                <div className="actions">
+                  {busy ? (
+                    <button
+                      onClick={() => {
+                        stop();
+                        grade([]);
+                        modal.current?.close();
+                      }}
+                    >
+                      채점 중지
+                    </button>
+                  ) : (
+                    <>
+                      <button
+                        onClick={() => {
+                          modal.current?.close();
+                          view("stats");
+                        }}
+                      >
+                        <ChartNoAxesColumn />
+                        통계 보기
+                      </button>
+                      {score === 100 && stage.id < 4 ? (
+                        <button
+                          className="primary"
+                          disabled={!unlocked}
+                          onClick={() => go(stage.id + 1)}
+                        >
+                          {unlocked ? "다음 단계" : "서버 확인 중"}
+                          <ChevronRight />
+                        </button>
+                      ) : (
+                        <button
+                          className="primary"
+                          onClick={() => modal.current?.close()}
+                        >
+                          {score === 100 ? "모든 단계 완료" : "다시 풀기"}
+                        </button>
+                      )}
+                    </>
+                  )}
+                </div>
+              </>
+            }
+          </dialog>
+          <dialog ref={dialog}>
+            <div className="row">
+              <b>이 단계의 제출 기록</b>
+              <span className="spacer" />
+              <button onClick={() => dialog.current?.close()}>닫기</button>
+            </div>
+            {past !== null && <pre className="source-code">{past}</pre>}
+            {history.length ? (
+              <table>
                 <thead>
                   <tr>
-                    <th>테스트</th>
-                    <th>결과</th>
-                    <th>실행 시간</th>
+                    <th>제출 시각</th>
                     <th>점수</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {results.map((r, i) => (
+                  {history.map((item, i) => (
                     <tr key={i}>
-                      <td>#{i + 1}</td>
-                      <td className={r.pass ? "ok" : "bad"}>{r.kind}</td>
-                      <td>{ms(r.ms)}</td>
-                      <td>{r.pass ? 20 : 0} / 20</td>
+                      <td>{new Date(item.stamp).toLocaleString("ko-KR")}</td>
+                      <td>
+                        {item.score} / 100{" "}
+                        <button
+                          className="chart"
+                          onClick={async () =>
+                            read(
+                              await ask("source", {
+                                submission: item.submission,
+                              }),
+                            )
+                          }
+                        >
+                          코드 보기
+                        </button>
+                      </td>
                     </tr>
                   ))}
                 </tbody>
               </table>
-              {first >= 0 && (
-                <div className="failure">
-                  <h3>첫 오답 #{first + 1}</h3>
-                  <div>
-                    <label>
-                      입력<pre>{results[first].input}</pre>
-                    </label>
-                    <label>
-                      예상 출력<pre>{results[first].expected}</pre>
-                    </label>
-                    <label>
-                      내 출력
-                      <pre>
-                        {results[first].error ||
-                          results[first].output ||
-                          "(출력 없음)"}
-                      </pre>
-                    </label>
-                  </div>
-                </div>
-              )}
-              <div className="actions">
-                {busy ? (
-                  <button
-                    onClick={() => {
-                      stop();
-                      grade([]);
-                      modal.current?.close();
-                    }}
-                  >
-                    채점 중지
-                  </button>
-                ) : (
-                  <>
-                    <button onClick={() => show("제출 통계")}>
-                      <ChartNoAxesColumn />
-                      통계 보기
-                    </button>
-                    {score === 100 && stage.id < 4 ? (
-                      <button
-                        className="primary"
-                        disabled={!unlocked}
-                        onClick={() => go(stage.id + 1)}
-                      >
-                        {unlocked ? "다음 단계" : "서버 확인 중"}
-                        <ChevronRight />
-                      </button>
-                    ) : (
-                      <button
-                        className="primary"
-                        onClick={() => modal.current?.close()}
-                      >
-                        {score === 100 ? "모든 단계 완료" : "다시 풀기"}
-                      </button>
-                    )}
-                  </>
-                )}
-              </div>
-            </>
-          )}
-        </dialog>
-        <dialog ref={dialog}>
-          <div className="row">
-            <b>이 단계의 제출 기록</b>
-            <span className="spacer" />
-            <button onClick={() => dialog.current?.close()}>닫기</button>
-          </div>
-          {history.length ? (
-            <table>
-              <thead>
-                <tr>
-                  <th>제출 시각</th>
-                  <th>점수</th>
-                </tr>
-              </thead>
-              <tbody>
-                {history.map((item, i) => (
-                  <tr key={i}>
-                    <td>{new Date(item.stamp).toLocaleString("ko-KR")}</td>
-                    <td>{item.score} / 100</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          ) : (
-            <p className="empty">아직 제출한 기록이 없어요.</p>
-          )}
-        </dialog>
-        <div className="dock">
-          <button onClick={() => expand(!open)}>
-            <Terminal /> 실행 콘솔 {open ? <ChevronDown /> : <ChevronUp />}
-          </button>
-          <span className="spacer" />
-          {results.length === 5 && (
-            <button onClick={() => show("채점 결과")}>채점 결과</button>
-          )}
-        </div>
-        {open && (
-          <div className="console">
-            <div className="examples">
-              <label>
-                표준 입력
-                <button onClick={() => setInput(samples[0][0])}>
-                  예제 불러오기
-                </button>
-                <textarea
-                  value={input}
-                  onChange={(e) => setInput(e.target.value)}
-                />
-              </label>
-              <label>
-                실행 결과
-                <pre>{busy || out || "실행하면 결과가 여기에 표시돼요."}</pre>
-              </label>
+            ) : (
+              <p className="empty">아직 제출한 기록이 없어요.</p>
+            )}
+          </dialog>
+          {numpy && (
+            <div className="numpy-info">
+              NumPy 제출 가능 · 채점 환경을 준비하는 시간은 2초 제한에 포함되지
+              않아요.
             </div>
-          </div>
-        )}
-        <footer>
-          <small>
-            <Check /> 자동 저장
-          </small>
-          <button
-            className="history"
-            onClick={() => dialog.current?.showModal()}
-          >
-            제출 기록
-          </button>
-          <span className="spacer" />
-          {busy ? (
-            <button onClick={stop}>
-              <Square />
-              중지
-            </button>
-          ) : (
-            <>
-              <button disabled={!loaded} onClick={() => run(false)}>
-                <Play />
-                실행
-              </button>
-              <button
-                className="primary"
-                disabled={!loaded}
-                onClick={() => run(true)}
-              >
-                <Send />
-                제출
-              </button>
-            </>
           )}
-        </footer>
-      </section>
-    </main>
+          <div className="dock">
+            <button onClick={() => expand(!open)}>
+              <Terminal /> 실행 콘솔 {open ? <ChevronDown /> : <ChevronUp />}
+            </button>
+            <span className="spacer" />
+            <Practice
+              stage={stage.id}
+              sample={samples[0]}
+              disabled={!loaded || !!busy}
+              getCode={() => editor.current!.getValue()}
+              evaluate={evaluate}
+              abort={() => {
+                worker?.terminate();
+                worker = undefined;
+              }}
+            />
+            {results.length === 5 && (
+              <button onClick={() => show("채점 결과")}>채점 결과</button>
+            )}
+          </div>
+          {open && (
+            <div className="console">
+              <div className="examples">
+                <label>
+                  표준 입력
+                  <button onClick={() => setInput(samples[0][0])}>
+                    {stage.extraSamples ? "예제 1로 초기화" : "예제 불러오기"}
+                  </button>
+                  <textarea
+                    value={input}
+                    onChange={(e) => setInput(e.target.value)}
+                  />
+                </label>
+                <label>
+                  실행 결과
+                  <pre>{busy || out || "실행하면 결과가 여기에 표시돼요."}</pre>
+                </label>
+              </div>
+            </div>
+          )}
+          <footer>
+            <small>
+              <Check /> {saved} · 강사 열람 가능
+            </small>
+            <button
+              className="history"
+              onClick={() => dialog.current?.showModal()}
+            >
+              제출 기록
+            </button>
+            <span className="spacer" />
+            {busy ? (
+              <button onClick={stop}>
+                <Square />
+                중지
+              </button>
+            ) : (
+              <>
+                <button disabled={!loaded} onClick={() => run(false)}>
+                  <Play />
+                  실행
+                </button>
+                <button
+                  className="primary"
+                  disabled={!loaded}
+                  onClick={() => run(true)}
+                >
+                  <Send />
+                  제출
+                </button>
+              </>
+            )}
+          </footer>
+        </section>
+      </main>
+    </>
   );
+}
+function clearPending() {
+  for (const k of Object.keys(sessionStorage))
+    if (k.startsWith("pending:") || k.startsWith("practice:"))
+      sessionStorage.removeItem(k);
+}
+function resetClient() {
+  clearPending();
+  delete sessionStorage.acToken;
+  delete sessionStorage.currentStage;
+  location.reload();
 }
 function App() {
   const [user, set] = state(""),
     [team, setTeam] = state(""),
-    [previous, remember] = state(""),
+    [teams, directory] = state<Team[]>([]),
+    [me, identify] = state(""),
+    [result, finalize] = state<Report | null>(null),
+    [files, setFiles] = state<string[]>([]),
+    [backupError, setError] = state(""),
+    [paused, pause] = state(false),
+    [pass, enter] = state(""),
     [active, start] = state(false),
     [pin, savePin] = state(""),
     [rows, update] = state<Row[] | null>(null),
@@ -993,16 +1365,44 @@ function App() {
     [connected, connect] = state(false),
     [progress, save] = state<Progress>({ best: [], stages: [], history: [] }),
     [stats, report] = state<Record<number, Attempt[]>>({}),
-    [current, choose] = state(Number(localStorage.currentStage) || 1),
+    [current, choose] = state(Number(sessionStorage.currentStage) || 1),
     [expanded, toggle] = state(innerWidth > 1100);
   useEffect(() => {
     socket
       .on("connect", () => connect(true))
       .on("disconnect", () => connect(false));
-    socket.on("guest", remember).on("entered", (u) => {
-      set(u.name);
-      setTeam(u.team);
-    });
+    function reset() {
+      clearPending();
+      delete sessionStorage.acToken;
+      delete sessionStorage.currentStage;
+      sessionStorage.revoked = "이전 접속이 종료되었습니다.";
+      location.reload();
+    }
+    if (sessionStorage.revoked) {
+      warn(sessionStorage.revoked);
+      delete sessionStorage.revoked;
+    }
+    socket
+      .on("directory", directory)
+      .on("session", (key) => {
+        sessionStorage.acToken = key;
+        socket.auth = { token: key };
+      })
+      .on("revoked", reset)
+      .on("expired", reset)
+      .on("final", finalize)
+      .on("backups", setFiles)
+      .on("restored", () => location.reload())
+      .on("backupError", setError)
+      .on("paused", pause)
+      .on("entered", (u) => {
+        identify(u.id);
+        warn("");
+        pause(u.paused);
+        enter("");
+        set(u.name);
+        setTeam(u.team);
+      });
     socket.on("progress", (p: Progress) => {
       save(p);
     });
@@ -1019,41 +1419,95 @@ function App() {
   }, []);
   function go(n: number) {
     choose(n);
-    localStorage.currentStage = String(n);
+    sessionStorage.currentStage = String(n);
     if (innerWidth < 1100) toggle(false);
   }
   if (!rows && !user)
-    return <Gate previous={previous} msg={msg} connected={connected} />;
+    return <Gate teams={teams} msg={msg} connected={connected} />;
   const { best, stages, history } = progress,
     stage = stages[current - 1] || stages[0];
   return (
     <>
       <header>
         <Logo />
-        <span className="sep" />
-        학생 강사 2026
         <span className="spacer" />
+        <ThemeButton />
         <small className={connected ? "ok" : "bad"}>
           <Radio />
           {connected ? "연결됨" : "재연결 중"}
         </small>
-        <b>{user ? team + "팀 · " + user : "강사"}</b>
+        <b>{user ? team + " · " + user : "강사"}</b>
+        {user && (
+          <button
+            onClick={() => {
+              if (socket.connected) socket.emit("logout");
+              else resetClient();
+            }}
+          >
+            로그아웃
+          </button>
+        )}
       </header>
+      {!connected && (
+        <div role="status" className="offline">
+          서버에 다시 연결하고 있어요. 연결되면 초안을 동기화해요.
+        </div>
+      )}
+      {backupError && <p role="alert">{backupError}</p>}
       {rows ? (
-        <Board rows={rows} active={active} pin={pin} />
+        <Board
+          key={String(!!result)}
+          connected={connected}
+          result={result}
+          files={files}
+          teams={teams}
+          rows={rows}
+          active={!paused}
+          pin={pin}
+        />
+      ) : result ? (
+        <main>
+          <Encore result={result} me={me} />
+        </main>
       ) : !active || !stage ? (
         <main className="waiting">
           <article>
             <div className="poster">
               <div className="tag">★　LIVE PASS</div>
               <h2>
-                {team}팀　{user}
+                {team}　{user}
               </h2>
             </div>
             <section>
               <Clock3 />
-              <h2>{connected ? "수업 시작 대기 중" : "다시 연결하는 중"}</h2>
-              <p>강사가 수업을 시작하면 자동으로 문제가 열려요.</p>
+              <h2>
+                {paused
+                  ? "수업 일시정지"
+                  : connected
+                    ? "수업 시작 대기 중"
+                    : "재연결 중"}
+              </h2>
+              {!paused && (
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    socket.emit("unlock", pass);
+                  }}
+                >
+                  <p>강사가 알려 준 수업 비밀번호를 입력하세요.</p>
+                  <input
+                    required
+                    type="password"
+                    placeholder="수업 비밀번호"
+                    value={pass}
+                    onChange={(e) => enter(e.target.value)}
+                  />
+                  {msg && <p className="bad">{msg}</p>}
+                  <button disabled={!connected} className="primary">
+                    시작하기
+                  </button>
+                </form>
+              )}
             </section>
           </article>
         </main>
@@ -1128,7 +1582,7 @@ function App() {
             stage={stage}
             best={best[stage.id - 1]}
             go={go}
-            name={user}
+            name={me}
             stats={stats[stage.id] || []}
             history={history.filter((h) => h.stage === stage.id)}
             unlocked={!!stages[stage.id]}

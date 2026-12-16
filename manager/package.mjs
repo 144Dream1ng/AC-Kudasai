@@ -8,7 +8,7 @@ import {
 } from "node:fs";
 import { join, dirname, resolve, relative } from "node:path";
 import { execFileSync } from "node:child_process";
-const root = "release/AC-Server",
+const root = process.argv[2] || "release/AC-Server-v2.4.0",
   app = root + "/app";
 mkdirSync(app + "/runtime", { recursive: true });
 const base = process.env.WINDIR + "/Microsoft.NET/Framework64/v4.0.30319";
@@ -30,8 +30,10 @@ execFileSync(
 );
 for (const file of [
   "server.mjs",
+  "room.mjs",
   "stages.mjs",
   "judge.mjs",
+  "numpy-judge.mjs",
   "judge-worker.mjs",
   "runtime/python315.zip",
   "runtime/python.wasm",
@@ -68,6 +70,7 @@ for (const name of [
   "socket.io",
   "@bjorn3/browser_wasi_shim",
   "pyodide",
+  "playwright-core",
 ])
   dep(name, process.cwd());
 if (existsSync("runtime/NODE-LICENSE"))

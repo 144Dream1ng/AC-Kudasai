@@ -207,10 +207,6 @@ header b,
 .logo {
   color: white;
 }
-.sep {
-  height: 17px;
-  border-left: 1px solid #444257;
-}
 .spacer {
   flex: 1;
 }
@@ -258,6 +254,24 @@ summary,
 .box .row {
   color: var(--violet);
 }
+.statement p {
+  white-space: pre-line;
+}
+.statement .box code {
+  display: block;
+  white-space: pre;
+  overflow-x: auto;
+}
+.statement ul {
+  padding-left: 20px;
+  line-height: 1.85;
+  font-size: 14px;
+}
+.statement .sample-load {
+  color: var(--violet);
+  font-size: 13px;
+  margin: 8px 0;
+}
 .strip button {
   color: var(--muted);
 }
@@ -272,7 +286,13 @@ summary,
   border-radius: 10px;
   border: 1px solid #584576;
 }
+.statement .banner {
+  background-size: 30% auto, cover, cover;
+}
 .banner h1 {
+  max-width: 75%;
+  word-break: keep-all;
+  text-wrap: balance;
   font-size: clamp(20px, 2vw, 30px);
   margin: 7px 0 10px;
 }
@@ -496,7 +516,6 @@ th {
     padding: 7px;
   }
   .grip,
-  header .sep,
   header small {
     display: none;
   }

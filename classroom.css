@@ -1,0 +1,511 @@
+[hidden] {
+  display: none !important;
+}
+.gate .team-select {
+  margin-top: 14px;
+}
+.board {
+  max-width: 1320px;
+}
+.board .row {
+  flex-wrap: wrap;
+}
+.board .teams {
+  flex-wrap: wrap;
+}
+.board td button {
+  padding: 6px 10px;
+  font-size: 12px;
+}
+.review {
+  padding: 22px;
+  margin: 18px 0;
+}
+.review .row {
+  margin-bottom: 15px;
+}
+.review pre,
+.source-code {
+  height: auto;
+  min-height: 170px;
+  max-height: 46vh;
+  font:
+    15px/1.7 Consolas,
+    monospace;
+  user-select: text;
+  color: #f4f2ff;
+}
+.report {
+  min-width: 0;
+  flex: 1;
+  overflow: auto;
+  padding: 20px;
+  height: calc(100dvh - 62px);
+}
+.report > .row {
+  padding-bottom: 16px;
+}
+.desk .strip button {
+  white-space: nowrap;
+}
+body .roster,
+body .rankings {
+  --rp-bg: #15151f;
+  --rp-panel: #20202e;
+  --rp-panel-strong: #28273a;
+  --rp-border: #38374c;
+  --rp-text: #eeeef9;
+  --rp-muted: #aaa6c2;
+  --rp-accent: #ff92c5;
+  --rp-text-soft: #cec8ea;
+  --rp-radius-lg: 14px;
+  background: #191923;
+  font-family: inherit;
+  box-shadow: none;
+}
+body .roster-team {
+  overflow: visible;
+}
+body .rankings-table th,
+body .rankings-table td {
+  padding: 11px 15px;
+  font-size: 13px;
+}
+body .roster input {
+  margin: 0;
+}
+body .roster button {
+  font-size: 13px;
+}
+.waiting section form {
+  padding: 15px 0 0;
+}
+@media (max-width: 1080px) {
+  .desk .strip small {
+    display: none;
+  }
+  .desk .strip {
+    gap: 3px;
+  }
+  .report {
+    padding: 8px;
+  }
+  .strip button {
+    font-size: 12px;
+  }
+}
+@media (max-width: 740px) {
+  header button {
+    font-size: 12px;
+  }
+  .desk .strip {
+    flex-wrap: wrap;
+    height: auto;
+    min-height: 48px;
+  }
+  .report {
+    height: auto;
+  }
+  .board {
+    margin: 0 auto;
+    padding: 8px;
+  }
+}
+
+button:focus-visible,
+summary:focus-visible {
+  outline: 2px solid var(--pink);
+  outline-offset: 3px;
+}
+.board .finish,
+.backups button {
+  border: 1px solid #64435e;
+  color: var(--pink);
+}
+.backups {
+  margin: 16px 0;
+  color: #cbc6de;
+  font-size: 13px;
+}
+.backups > div {
+  max-height: 210px;
+  overflow: auto;
+}
+.backups > div > div {
+  padding: 6px 0;
+  border-bottom: 1px solid var(--line);
+}
+.backups summary:hover {
+  color: white;
+}
+.analysis,
+.highlights article,
+.personal {
+  padding: 20px 24px;
+}
+.analysis h3,
+.highlights h3 {
+  margin: 0 0 16px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.analysis svg,
+.highlights svg,
+.highlights b,
+.meters b {
+  color: var(--pink);
+}
+.analysis small,
+.encore small,
+.encore p {
+  color: var(--muted);
+  font-weight: 450;
+}
+.meters {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 20px;
+}
+.meters progress {
+  width: 100%;
+  display: block;
+  margin: 8px 0;
+  height: 8px;
+  accent-color: var(--pink);
+}
+.meters b {
+  float: right;
+}
+.encore {
+  max-width: 960px;
+  margin: 24px auto;
+  display: grid;
+  gap: 16px;
+  overflow-wrap: anywhere;
+  padding: 0 12px 24px;
+  grid-template-columns: minmax(0, 1fr);
+}
+.encore > .primary {
+  padding: 12px;
+  justify-self: end;
+}
+.finale {
+  text-align: center;
+  padding: 30px 12px 0;
+  background:
+    radial-gradient(ellipse at 50% 120%, #784575, transparent 64%),
+    radial-gradient(#b499ef20 1px, transparent 1px) center/20px 20px,
+    #211d33;
+}
+.eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  letter-spacing: 0.18em;
+  font: bold 12px Arial;
+  color: var(--pink);
+}
+.encore .finale h1 {
+  font-size: clamp(24px, 4vw, 36px);
+  margin: 10px 0;
+  letter-spacing: -0.05em;
+}
+.podium {
+  display: flex;
+  gap: 8px;
+  align-items: end;
+  justify-content: center;
+  margin-top: 24px;
+}
+.place {
+  width: 28%;
+  display: grid;
+  gap: 6px;
+  border: 1px solid #ffffff26;
+  border-radius: 16px 16px 0 0;
+  padding: 14px 6px 30px;
+  background: linear-gradient(#544d80, #28223f);
+  animation: rise 0.5s ease-out both;
+}
+.place strong {
+  font-size: 23px;
+  color: #dedaff;
+}
+.place1 {
+  padding-bottom: 58px;
+  background: linear-gradient(#943e71, #432344);
+  animation-delay: 0.15s;
+}
+.place1 strong {
+  color: #ffe19d;
+}
+.place3 {
+  padding-bottom: 15px;
+}
+.place small {
+  color: white;
+}
+.highlights {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+}
+.highlights article > div {
+  display: flex;
+  gap: 10px;
+  align-items: baseline;
+  border-top: 1px solid var(--line);
+  padding: 12px 0;
+}
+.highlights strong,
+.highlights span {
+  margin-left: auto;
+  text-align: right;
+}
+.highlights b,
+.highlights strong {
+  white-space: nowrap;
+}
+.offline {
+  position: fixed;
+  top: 8px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 90;
+  background: #532c43;
+  border-radius: 10px;
+  padding: 10px 16px;
+}
+.verdict {
+  animation: rise 0.22s ease-out;
+}
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .place,
+  .verdict {
+    animation: none;
+  }
+}
+@media (max-width: 860px) {
+  .meters {
+    grid-template-columns: 1fr 1fr;
+  }
+  .highlights {
+    grid-template-columns: 1fr;
+  }
+  .place {
+    width: 33%;
+  }
+  .control,
+  .analysis,
+  .highlights article,
+  .personal {
+    padding: 14px;
+  }
+  .board .row {
+    gap: 6px;
+  }
+  .board .row h1 {
+    width: 100%;
+  }
+}
+@media (max-width: 530px) {
+  .meters {
+    grid-template-columns: 1fr;
+  }
+  .podium {
+    gap: 4px;
+    font-size: 12px;
+  }
+  .place strong {
+    font-size: 18px;
+  }
+  .board .stats article {
+    padding: 12px;
+  }
+  header b {
+    max-width: 32vw;
+    text-overflow: ellipsis;
+    overflow: hidden;
+    white-space: nowrap;
+  }
+  .offline {
+    width: 94%;
+    font-size: 12px;
+  }
+}
+.place small,
+.meters small {
+  display: block;
+}
+.personal p {
+  margin: 8px 0 18px;
+}
+.personal h2 {
+  margin: 10px 0 0;
+}
+.board .teams span {
+  overflow-wrap: anywhere;
+}
+.board .analysis p button {
+  color: var(--pink);
+}
+
+.dock {
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.dock .practice-open {
+  color: var(--violet);
+  background: #b5a2ff10;
+  padding: 6px 10px;
+}
+dialog.practice {
+  width: min(94vw, 880px);
+  max-height: 88dvh;
+  padding: 0;
+  overflow: hidden;
+  box-shadow: 0 24px 90px #0008;
+}
+dialog.practice[open] {
+  display: flex;
+  flex-direction: column;
+}
+.practice-head,
+.practice-actions,
+.case-title {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.practice-head,
+.practice-actions {
+  padding: 18px 24px;
+  justify-content: space-between;
+}
+.practice-head h2 {
+  font-size: 20px;
+  margin: 0;
+}
+.practice-head p,
+.practice > p {
+  font-size: 13px;
+  margin: 5px 0 0;
+  color: #bcb8cf;
+}
+.practice-list {
+  overflow: auto;
+  padding: 0 24px 16px;
+  overscroll-behavior: contain;
+}
+.practice-list section {
+  background: #222230;
+  padding: 12px 16px 16px;
+  border: 1px solid #393749;
+  border-radius: 12px;
+}
+.practice-list section + section {
+  margin-top: 12px;
+}
+.case-title {
+  margin-bottom: 6px;
+  font-size: 13px;
+}
+.case-title span {
+  font-weight: 600;
+}
+.case-title button {
+  margin-left: auto;
+  color: var(--muted);
+}
+.case-fields {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+  color: #c9c5da;
+  font-size: 12px;
+  line-height: 26px;
+}
+.case-fields textarea,
+.case-fields pre {
+  width: 100%;
+  margin-top: 3px;
+  height: 80px;
+  font:
+    14px/1.5 Consolas,
+    monospace;
+  letter-spacing: normal;
+}
+.case-fields textarea:focus {
+  outline: 1px solid var(--violet);
+}
+.practice-actions {
+  border-top: 1px solid var(--line);
+  flex-wrap: wrap;
+}
+.practice-actions button {
+  padding: 10px 14px;
+  border: 1px solid #494660;
+}
+.practice-actions span {
+  margin-left: auto;
+  color: var(--violet);
+  font-weight: 600;
+}
+@media (max-width: 620px) {
+  .case-fields {
+    grid-template-columns: 1fr;
+    gap: 5px;
+  }
+  .case-fields textarea,
+  .case-fields pre {
+    height: 58px;
+  }
+  .practice-list {
+    padding: 0 12px 12px;
+  }
+  .practice-head,
+  .practice-actions {
+    padding: 12px;
+    gap: 6px;
+  }
+  .practice-actions button {
+    padding: 8px;
+  }
+  .practice-actions span {
+    font-size: 12px;
+  }
+  .practice-actions span:not(:empty) {
+    order: -1;
+    width: 100%;
+  }
+}
+.checking {
+  padding: 20px 0;
+}
+.checking strong {
+  font-size: 19px;
+  color: var(--violet);
+}
+.checking progress {
+  display: block;
+  width: 100%;
+  margin: 14px 0;
+  accent-color: var(--pink);
+}
+.checking p {
+  font-size: 13px;
+  color: var(--muted);
+  line-height: 1.7;
+}

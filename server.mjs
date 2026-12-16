@@ -1,3 +1,5 @@
+import { recovery, summary } from "./room.mjs";
+import { closeNumpy } from "./numpy-judge.mjs";
 import { enqueue } from "./judge.mjs";
 import QRCode from "qrcode";
 import { createInterface } from "node:readline";
@@ -26,9 +28,11 @@ if (!process.env.TEACHER_PASSWORD && !existsSync(pw))
 const password =
   process.env.TEACHER_PASSWORD || readFileSync(pw, "utf8").trim();
 if (!password) throw Error("Empty password");
-const db = new DatabaseSync(dir + "/room.sqlite");
-db.exec(`CREATE TABLE IF NOT EXISTS users(id TEXT PRIMARY KEY,name TEXT UNIQUE);
-CREATE TABLE IF NOT EXISTS attempts(id TEXT, submission TEXT, score INTEGER, stamp INTEGER,PRIMARY KEY(id,submission));`);
+const db = new DatabaseSync(dir + "/room-v2.sqlite");
+db.exec(`CREATE TABLE IF NOT EXISTS teams(id TEXT PRIMARY KEY,name TEXT UNIQUE);
+CREATE TABLE IF NOT EXISTS users(num INTEGER PRIMARY KEY AUTOINCREMENT,id TEXT UNIQUE,name TEXT,team TEXT,tid TEXT,code TEXT UNIQUE,session TEXT,started INTEGER,present INTEGER DEFAULT 1);
+CREATE TABLE IF NOT EXISTS drafts(id TEXT,stage INTEGER,code TEXT,stamp INTEGER,PRIMARY KEY(id,stage));
+CREATE TABLE IF NOT EXISTS attempts(id TEXT,submission TEXT,score INTEGER,stamp INTEGER,stage INTEGER,bytes INTEGER,ms REAL,code TEXT,PRIMARY KEY(id,submission));`);
 const types = {
   ".html": "text/html",
   ".js": "text/javascript",
@@ -76,7 +80,7 @@ const server = createServer((req, res) => {
   createReadStream(path).pipe(res);
 });
 const io = new Server(server, {
-  maxHttpBufferSize: 65536,
+  maxHttpBufferSize: 1048576,
   allowRequest: (req, cb) =>
     cb(
       null,
@@ -94,33 +98,87 @@ if (!process.env.CLASS_PASSWORD && !existsSync(studentFile))
 const pin =
   process.env.CLASS_PASSWORD || readFileSync(studentFile, "utf8").trim();
 if (!pin || pin === password) throw Error("Set a separate class password");
-const teams = ["A", "B", "C", "D"];
-db.exec(
-  "CREATE TABLE IF NOT EXISTS lesson(id INTEGER PRIMARY KEY, active INTEGER);INSERT OR IGNORE INTO lesson VALUES(1,0)",
+const online = new Map(),
+  controllers = new Set();
+const uid = () => randomBytes(18).toString("hex");
+const valid = (s) => typeof s === "string" && /^[a-f0-9]{36}$/.test(s);
+const digest = (s) => createHash("sha256").update(s).digest("hex");
+const codes = new Set(
+  db
+    .prepare("SELECT code FROM users")
+    .all()
+    .map((u) => u.code),
 );
-for (const [table, column, type] of [
-  ["users", "team", "TEXT"],
-  ["attempts", "stage", "INTEGER DEFAULT 1"],
-  ["attempts", "bytes", "INTEGER"],
-  ["attempts", "ms", "REAL"],
-]) {
-  if (
-    !db
-      .prepare("PRAGMA table_info(" + table + ")")
-      .all()
-      .some((row) => row.name === column)
-  )
-    db.exec("ALTER TABLE " + table + " ADD COLUMN " + column + " " + type);
+function issue() {
+  if (codes.size >= 10000) throw Error("사용 가능한 코드가 없어요.");
+  let n = randomInt(10000);
+  while (codes.has(String(n).padStart(4, "0"))) n = (n + 1) % 10000;
+  const c = String(n).padStart(4, "0");
+  codes.add(c);
+  return c;
 }
-if (managed) db.exec("UPDATE lesson SET active=0 WHERE id=1");
-let active = !!db.prepare("SELECT active FROM lesson WHERE id=1").get().active;
-const controllers = new Set();
-const online = new Map();
-const roster =
-  db.prepare(`SELECT u.name,u.team,u.id,count(a.score) attempts,max(a.stamp) stamp,count(distinct case when score=100 then stage end) solved
-FROM users u LEFT JOIN attempts a ON a.id=u.id WHERE team IS NOT NULL GROUP BY u.id ORDER BY stamp DESC`);
+const user = db.prepare("SELECT * FROM users WHERE id=? AND present=1");
+function directory() {
+  const members = db.prepare(
+    "SELECT id,name,num FROM users WHERE present=1 AND tid=? ORDER BY num",
+  );
+  return db
+    .prepare("SELECT * FROM teams ORDER BY rowid")
+    .all()
+    .map((t) => ({ ...t, members: members.all(t.id) }));
+}
+function changeRoster(teams) {
+  if (!Array.isArray(teams)) throw Error("명단 형식을 확인하세요.");
+  const clean = (s) => {
+    if (
+      typeof s !== "string" ||
+      !s.trim() ||
+      s.trim().length > 48 ||
+      /[\r\n\t]/.test(s)
+    )
+      throw Error("팀명과 이름은 1~48자로 입력하세요.");
+    return s.trim();
+  };
+  const seen = new Set();
+  function unique(id) {
+    if (!id || !valid(id)) id = uid();
+    if (seen.has(id)) throw Error("ID가 중복됐어요.");
+    seen.add(id);
+    return id;
+  }
+  db.exec("BEGIN");
+  try {
+    db.exec("DELETE FROM teams;UPDATE users SET present=0");
+    for (const t of teams) {
+      const tid = unique(t.id),
+        team = clean(t.name);
+      db.prepare("INSERT INTO teams VALUES(?,?)").run(tid, team);
+      for (const m of t.members) {
+        const id = unique(m.id),
+          name = clean(m.name);
+        if (
+          !db
+            .prepare(
+              "UPDATE users SET name=?,team=?,tid=?,present=1 WHERE id=?",
+            )
+            .run(name, team, tid, id).changes
+        )
+          db.prepare(
+            "INSERT INTO users(id,name,team,tid,code) VALUES(?,?,?,?,?)",
+          ).run(id, name, team, tid, issue());
+      }
+    }
+    db.exec("UPDATE users SET session=NULL WHERE present=0;COMMIT");
+  } catch (e) {
+    db.exec("ROLLBACK");
+    codes.clear();
+    for (const r of db.prepare("SELECT code FROM users").all())
+      codes.add(r.code);
+    throw e;
+  }
+}
 const records = db.prepare(
-  `SELECT u.name,u.team,a.stage,a.score,a.bytes,a.ms,a.stamp FROM attempts a JOIN users u ON a.id=u.id WHERE u.team IS NOT NULL AND stage=? ORDER BY a.stamp DESC LIMIT 200`,
+  "SELECT u.id,u.name,u.team,a.stage,a.score,a.bytes,round(a.ms,2) ms,a.stamp FROM attempts a JOIN users u ON a.id=u.id WHERE u.present=1 AND stage=? ORDER BY stamp DESC",
 );
 const bests = db.prepare(
   "SELECT stage,max(score) best FROM attempts WHERE id=? GROUP BY stage",
@@ -133,101 +191,359 @@ function progress(id) {
   const next = best.findIndex((n) => n !== 100);
   return { best, limit: next === -1 ? stages.length : next + 1 };
 }
-function board() {
-  if (managed) console.log("STATUS|" + online.size + "|" + Number(active));
-  if (!io.sockets.adapter.rooms.has("teachers")) return;
-  io.to("teachers").emit(
-    "board",
-    roster.all().map(({ id, ...row }) => ({
-      ...row,
-      online: online.has(id),
-      best: progress(id).best,
-    })),
-  );
+const roster = db.prepare(
+  "SELECT u.id,u.name,u.num,u.team,u.started,count(a.score) attempts,max(a.stamp) stamp,count(distinct case when score=100 then stage end) solved FROM users u LEFT JOIN attempts a ON a.id=u.id WHERE present=1 GROUP BY u.id ORDER BY u.num",
+);
+const backups = recovery(db, dir);
+let paused, ended;
+function readState() {
+  const row = db.prepare("SELECT * FROM lesson").get();
+  paused = !!row.paused;
+  ended = !!row.ended;
 }
-function refresh(id) {
-  const { best, limit } = progress(id);
-  io.to(id).emit("progress", {
-    best,
-    stages: active
-      ? stages.slice(0, limit).map((s) => ({ ...s, tests: [s.tests[0]] }))
-      : [],
-    history: db
-      .prepare(
-        "SELECT stage,score,bytes,ms,stamp FROM attempts WHERE id=? ORDER BY stamp DESC LIMIT 100",
-      )
-      .all(id),
-  });
-  for (let i = 1; i <= limit; i++) {
-    io.in(id).socketsJoin("stats" + i);
-    if (active) io.to(id).emit("stats", i, records.all(i));
+readState();
+function autoBackup() {
+  try {
+    backups.snapshot("auto");
+    io.to("teachers").emit("backups", backups.list());
+  } catch {
+    io.to("teachers").emit(
+      "backupError",
+      "자동 백업 실패 · 저장 공간을 확인하세요.",
+    );
   }
 }
-const valid = (s) => typeof s === "string" && /^[a-f0-9-]{36}$/.test(s);
+setInterval(autoBackup, 300000).unref();
+function finishReport() {
+  const rows = roster.all().map((r) => ({ ...r, best: progress(r.id).best }));
+  return summary(
+    rows,
+    db
+      .prepare(
+        "SELECT a.id,a.stage,a.score,a.bytes,a.stamp FROM attempts a JOIN users u ON a.id=u.id WHERE u.present=1 AND u.started IS NOT NULL ORDER BY a.stamp,a.rowid",
+      )
+      .all(),
+    stages.length,
+  );
+}
+function announce() {
+  io.to("teachers").emit("paused", paused);
+  io.to("teachers").emit("final", ended ? finishReport() : null);
+  io.to("teachers").emit("backups", backups.list());
+  for (const id of online.keys()) refresh(id);
+  board();
+}
+function changeState(p, e) {
+  db.prepare("UPDATE lesson SET paused=?,ended=?").run(+p, +e);
+  paused = p;
+  ended = e;
+  if (p || e) for (const c of controllers) c.abort();
+  announce();
+  if (p || e) autoBackup();
+}
+const counts = db.prepare(
+  "SELECT stage,count(*) n,max(CASE WHEN score=100 THEN stamp END) success FROM attempts WHERE id=? GROUP BY stage",
+);
+function board() {
+  if (managed)
+    console.log(
+      "STATUS|" +
+        online.size +
+        "|" +
+        (ended
+          ? "ended"
+          : paused
+            ? "paused"
+            : Number([...online.values()].some((s) => s.data.open))),
+    );
+  if (io.sockets.adapter.rooms.has("teachers"))
+    io.to("teachers").emit(
+      "board",
+      roster.all().map((row) => ({
+        ...row,
+        online: online.has(row.id),
+        counts: counts.all(row.id),
+        best: progress(row.id).best,
+      })),
+    );
+}
+function refresh(id) {
+  const s = online.get(id);
+  if (!s) return;
+  const u = user.get(id);
+  if (!u) return kick(s);
+  const { best, limit } = progress(id);
+  s.data.open = !!u.started && !paused && !ended;
+  if (ended && u.started) {
+    const report = finishReport();
+    s.emit("final", {
+      ...report,
+      players: report.players
+        .filter((p) => p.rank <= 3 || p.id === id)
+        .map((p) =>
+          p.id === id
+            ? p
+            : {
+                id: p.id,
+                name: p.name,
+                num: p.num,
+                rank: p.rank,
+                total: p.total,
+                team: p.team,
+              },
+        ),
+    });
+  } else s.emit("final", ended ? { players: [], teams: [], awards: [] } : null);
+  s.emit("entered", {
+    id,
+    name: u.name,
+    team: u.team,
+    started: u.started,
+    paused,
+  });
+  s.emit("lesson", s.data.open);
+  s.emit("progress", {
+    best,
+    stages: s.data.open
+      ? stages
+          .slice(0, limit)
+          .map((stage) => ({ ...stage, tests: [stage.tests[0]] }))
+      : [],
+    history: s.data.open
+      ? db
+          .prepare(
+            "SELECT submission,stage,score,bytes,ms,stamp FROM attempts WHERE id=? ORDER BY stamp DESC",
+          )
+          .all(id)
+      : [],
+  });
+  for (let i = 1; i <= limit; i++) {
+    if (!s.data.open) {
+      s.leave("stats" + i);
+      continue;
+    }
+    s.join("stats" + i);
+    s.emit("stats", i, records.all(i));
+  }
+}
+function kick(s) {
+  if (s) {
+    s.emit("revoked");
+    s.disconnect(true);
+  }
+}
+const attempts = new Map();
+function verify(s, key, ok) {
+  const now = Date.now(),
+    a = attempts.get(key) || { until: now + 60000, count: 0 };
+  if (a.until < now) {
+    a.count = 0;
+    a.until = now + 60000;
+  }
+  if (a.count >= 6) {
+    s.emit("notice", "입력 횟수를 초과했어요. 1분 후 다시 시도하세요.");
+    return false;
+  }
+  if (ok) {
+    attempts.delete(key);
+    return true;
+  }
+  a.count++;
+  attempts.set(key, a);
+  s.emit("notice", "코드를 확인해 주세요.");
+  return false;
+}
+const draft = db.prepare(
+  "SELECT code,stamp FROM drafts WHERE id=? AND stage=?",
+);
+const source = db.prepare(
+  "SELECT code FROM attempts WHERE id=? AND submission=?",
+);
+function teacherEvents(s) {
+  s.join("teachers");
+  s.emit("pin", pin);
+  s.emit("paused", paused);
+  s.emit("final", ended ? finishReport() : null);
+  s.emit("backups", backups.list());
+  s.on("finish", (v) => {
+    if (typeof v === "boolean" && v !== ended) changeState(paused, v);
+  });
+  s.on("backup", (name, ack) => {
+    if (typeof ack !== "function") return;
+    try {
+      if (name === null) backups.snapshot();
+      else {
+        if (!paused && !ended) return ack("먼저 수업을 일시정지하세요.");
+        backups.restore(name);
+        readState();
+        codes.clear();
+        for (const r of db.prepare("SELECT code FROM users").all())
+          codes.add(r.code);
+        for (const client of [...online.values()]) kick(client);
+        io.emit("directory", directory());
+        announce();
+        io.to("teachers").emit("restored");
+      }
+      io.to("teachers").emit("backups", backups.list());
+      ack("");
+    } catch {
+      ack("백업 작업 실패 · 파일과 디스크 공간을 확인하세요.");
+    }
+  });
+  s.emit("directory", directory());
+  board();
+  s.on("pause", (v) => {
+    if (typeof v !== "boolean") return;
+    if (!ended) changeState(v, false);
+  });
+  s.on("roster", (teams, ack) => {
+    if (typeof ack !== "function") return;
+    try {
+      if (ended) return ack("수업 종료를 취소한 뒤 수정하세요.");
+      changeRoster(teams);
+    } catch (e) {
+      return ack(
+        e.message.startsWith("UNIQUE")
+          ? "같은 팀 이름이 두 번 있어요."
+          : e.message,
+      );
+    }
+    io.emit("directory", directory());
+    for (const id of online.keys()) refresh(id);
+    board();
+    ack("");
+  });
+  s.on("code", (q, ack) => {
+    if (typeof ack !== "function" || !valid(q?.id)) return;
+    const u = user.get(q.id);
+    if (!u) return ack("");
+    if (q.reset === true) {
+      const c = issue();
+      codes.delete(u.code);
+      db.prepare("UPDATE users SET code=?,session=NULL WHERE id=?").run(
+        c,
+        u.id,
+      );
+      attempts.delete(u.id);
+      kick(online.get(u.id));
+    }
+    ack(user.get(u.id).code);
+  });
+  s.on("inspect", (q, ack) => {
+    if (
+      typeof ack !== "function" ||
+      !valid(q?.id) ||
+      !user.get(q.id) ||
+      !Number.isInteger(q.stage)
+    )
+      return;
+    ack({
+      draft: draft.get(q.id, q.stage),
+      history: db
+        .prepare(
+          "SELECT submission,stamp,score FROM attempts WHERE id=? AND stage=? ORDER BY stamp DESC",
+        )
+        .all(q.id, q.stage),
+    });
+  });
+  s.on("source", (q, ack) => {
+    if (typeof ack === "function" && valid(q?.id) && valid(q?.submission))
+      ack(source.get(q.id, q.submission)?.code ?? null);
+  });
+}
 io.on("connection", (socket) => {
   const { token, teacher } = socket.handshake.auth;
   if (
     teacher === password &&
     socket.request.socket.remoteAddress === socket.request.socket.localAddress
-  ) {
-    socket.join("teachers");
-    socket.emit("lesson", active);
-    socket.emit("pin", pin);
-    board();
-    socket.on("switch", (value) => {
-      if (typeof value !== "boolean" || value === active) return;
-      db.prepare("UPDATE lesson SET active=? WHERE id=1").run(+value);
-      active = value;
-      board();
-      if (!active) for (const controller of controllers) controller.abort();
-      io.to("teachers").emit("lesson", active);
-      io.to("students").emit("lesson", active);
-      for (const id of online.keys()) refresh(id);
-    });
-    return;
-  }
+  )
+    return teacherEvents(socket);
   if (teacher !== undefined) return socket.emit("denied");
-  if (!valid(token)) return;
-  const key = createHash("sha256").update(token).digest("hex");
-  let id;
-  function enter({ name, team }) {
-    id = key;
-    online.set(id, (online.get(id) || 0) + 1);
-    socket.join([id, "students"]);
-    socket.emit("entered", { name, team });
-    socket.emit("lesson", active);
+  let id, pending;
+  function enter(u) {
+    id = u.id;
+    kick(online.get(id));
+    online.set(id, socket);
     refresh(id);
     board();
   }
-  const existing = db
-    .prepare("SELECT name,team FROM users WHERE id=?")
-    .get(key);
-  if (existing?.team) enter(existing);
-  else socket.emit("guest", existing?.name || "");
-  socket.on("join", (data) => {
-    if (id || typeof data?.name !== "string") return;
-    if (data.pin !== pin)
-      return socket.emit("notice", "수업 비밀번호를 확인해 주세요.");
-    const name = data.name.normalize("NFKC").trim(),
-      team = data.team;
-    if (!teams.includes(team) || !/^[\p{L}\p{N}_-]{1,14}$/u.test(name))
-      return socket.emit(
-        "notice",
-        "팀을 선택하고 문자, 숫자, _ 또는 - 로 1~14자를 입력해 주세요.",
-      );
-    const fresh = db.prepare("SELECT name,team FROM users WHERE id=?").get(key);
-    if (fresh?.team) return enter(fresh);
-    if (
-      !db
-        .prepare(
-          "INSERT OR IGNORE INTO users(id,name,team) VALUES (?,?,?) ON CONFLICT(id) DO UPDATE SET team=excluded.team",
-        )
-        .run(key, name, team).changes
-    )
-      return socket.emit("notice", "이미 사용 중인 닉네임이에요.");
-    enter({ name: fresh?.name || name, team });
+  socket.emit("directory", directory());
+  if (valid(token)) {
+    const u = db
+      .prepare("SELECT * FROM users WHERE session=? AND present=1")
+      .get(digest(token));
+    if (u) enter(u);
+    else socket.emit("expired");
+  }
+  socket.on("login", (q) => {
+    if (id || !valid(q?.id)) return;
+    const u = user.get(q.id);
+    if (!u || q.team !== u.tid)
+      return socket.emit("notice", "팀과 이름을 확인하세요.");
+    if (!verify(socket, u.id, u.code === q.code)) return;
+    const key = uid();
+    db.prepare("UPDATE users SET session=? WHERE id=?").run(digest(key), u.id);
+    socket.emit("session", key);
+    enter(u);
   });
-  let pending;
+  const live = () => id && online.get(id) === socket;
+  const allowed = (stage) =>
+    live() &&
+    socket.data.open &&
+    Number.isInteger(stage) &&
+    stage >= 1 &&
+    stage <= progress(id).limit;
+  socket.on("unlock", (value) => {
+    if (
+      !live() ||
+      paused ||
+      ended ||
+      !verify(socket, "pin" + id, value === pin)
+    )
+      return;
+    db.prepare("UPDATE users SET started=coalesce(started,?) WHERE id=?").run(
+      Date.now(),
+      id,
+    );
+    refresh(id);
+    board();
+  });
+  socket.on("logout", () => {
+    if (live()) {
+      db.prepare("UPDATE users SET session=NULL WHERE id=?").run(id);
+      kick(socket);
+    }
+  });
+  socket.on("load", (stage, ack) => {
+    if (typeof ack === "function" && allowed(stage))
+      ack(draft.get(id, stage)?.code ?? null);
+  });
+  socket.on("source", (q, ack) => {
+    if (
+      typeof ack === "function" &&
+      live() &&
+      socket.data.open &&
+      valid(q?.submission)
+    )
+      ack(source.get(id, q.submission)?.code ?? null);
+  });
+  socket.on("draft", (q, ack) => {
+    if (typeof ack !== "function") return;
+    if (
+      !allowed(q?.stage) ||
+      typeof q.code !== "string" ||
+      Buffer.byteLength(q.code) > 32768
+    )
+      return ack(false);
+    db.prepare("INSERT OR REPLACE INTO drafts VALUES(?,?,?,?)").run(
+      id,
+      q.stage,
+      q.code,
+      Date.now(),
+    );
+    ack(true);
+  });
+
   socket.on("score", (_, ack) => {
     if (typeof ack === "function") ack(false);
   });
@@ -236,7 +552,7 @@ io.on("connection", (socket) => {
     if (typeof ack !== "function") return;
     if (
       !id ||
-      !active ||
+      !allowed(data?.stage) ||
       pending ||
       !Number.isInteger(data?.stage) ||
       data.stage < 1 ||
@@ -256,14 +572,15 @@ io.on("connection", (socket) => {
         code,
         tests: stages[stage - 1].tests,
         signal: controller.signal,
+        waiting: (n) => socket.emit("judging", submission, 0, n),
         notify: (i) => socket.emit("judging", submission, i),
       });
-      if (controller.signal.aborted || !active || !socket.connected)
+      if (controller.signal.aborted || !allowed(stage) || !socket.connected)
         return ack({ error: "채점이 중단됐어요." });
       const score = results.filter((r) => r.pass).length * 20;
       const inserted = db
         .prepare(
-          "INSERT OR IGNORE INTO attempts(id,submission,score,stamp,stage,bytes,ms) VALUES(?,?,?,?,?,?,?)",
+          "INSERT OR IGNORE INTO attempts(id,submission,score,stamp,stage,bytes,ms,code) VALUES(?,?,?,?,?,?,?,?)",
         )
         .run(
           id,
@@ -273,6 +590,7 @@ io.on("connection", (socket) => {
           stage,
           Buffer.byteLength(code),
           Math.max(...results.map((r) => r.ms || 0)),
+          code,
         );
       if (!inserted.changes) return ack({ error: "이미 처리한 제출입니다." });
       refresh(id);
@@ -280,7 +598,13 @@ io.on("connection", (socket) => {
       board();
       ack({ results });
     } catch {
-      ack({ error: "채점을 완료하지 못했어요. 다시 제출해 주세요." });
+      ack({
+        error: controller.signal.aborted
+          ? "채점을 중단했어요."
+          : /\bnumpy\b/.test(data.code)
+            ? "NumPy 채점 환경을 확인할 수 없어요. 강사에게 알려 주세요. 점수는 기록되지 않았어요."
+            : "채점을 완료하지 못했어요. 다시 제출해 주세요.",
+      });
     } finally {
       controllers.delete(controller);
       pending = null;
@@ -288,10 +612,8 @@ io.on("connection", (socket) => {
   });
   socket.on("disconnect", () => {
     pending?.abort();
-    if (id) {
-      const n = online.get(id) - 1;
-      if (n) online.set(id, n);
-      else online.delete(id);
+    if (live()) {
+      online.delete(id);
       board();
     }
   });
@@ -309,8 +631,13 @@ server.listen(
     );
     board();
     const stdin = createInterface({ input: process.stdin });
-    const shutdown = () => {
+    let stopping = false;
+    const shutdown = async () => {
+      if (stopping) return;
+      stopping = true;
       for (const c of controllers) c.abort();
+      autoBackup();
+      await closeNumpy();
       db.close();
       process.exit(0);
     };
@@ -321,7 +648,7 @@ server.listen(
         try {
           const rows = db
             .prepare(
-              "SELECT u.name,u.team,a.stage,a.score,a.bytes,a.ms,a.stamp FROM users u LEFT JOIN attempts a ON u.id=a.id WHERE u.team IS NOT NULL ORDER BY a.stamp DESC",
+              "SELECT u.name,u.team,a.stage,a.score,a.bytes,a.ms,a.stamp FROM users u LEFT JOIN attempts a ON u.id=a.id WHERE u.present=1 ORDER BY a.stamp DESC",
             )
             .all();
           const quote = (x) =>
