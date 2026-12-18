@@ -2,7 +2,8 @@ import { numpySession } from "./numpy-judge.mjs";
 import { fork } from "node:child_process";
 const queue = [];
 const clients = new Set();
-let running = 0;
+let running = 0, longRunning = false, cvRunning = false;
+const usesCV = job => /\bcv2\b/.test(job.code);
 
 // Reuse compiled Wasm, never the guest VM or its file descriptors.
 const idle = [];
@@ -54,10 +55,10 @@ async function checkCases({ code, tests, signal, notify }, execute) {
 
   return results;
 }
-async function grade({ code, tests, signal, notify }) {
-  if (/\bnumpy\b/.test(code)) {
+async function grade({ code, tests, signal, notify, limitMs = 2000 }) {
+  if (/\b(?:numpy|cv2)\b/.test(code)) {
     signal.throwIfAborted();
-    const session = await numpySession(signal);
+    const session = await numpySession(signal, /\bcv2\b/.test(code), limitMs);
     try {
       return await checkCases({ code, tests, signal, notify }, session.execute);
     } finally {
@@ -85,7 +86,7 @@ async function grade({ code, tests, signal, notify }) {
       const timer = setTimeout(() => {
         if (request) {
           proc.kill();
-          finish({ error: "시간 초과 · 2초", output: "", ms: 2000 });
+          finish({ error: `시간 초과 · ${limitMs/1000}초`, output: "", ms: limitMs });
         } else abort();
       }, timeout);
       function finish(result) {
@@ -106,7 +107,7 @@ async function grade({ code, tests, signal, notify }) {
     if (!reused) await receive(20000);
     const results = await checkCases(
       { code, tests, signal, notify },
-      (code, input) => receive(2000, { code, input }),
+      (code, input) => receive(limitMs, { code, input }),
     );
     completed = true;
     return results;
@@ -120,7 +121,14 @@ async function grade({ code, tests, signal, notify }) {
 }
 function drain() {
   while (queue.length && running < 3) {
-    const job = queue.shift();
+    // Leave two slots available for classroom submissions during ED.
+    const index = queue.findIndex(job =>
+      !(longRunning && job.limitMs > 60000) && !(cvRunning && usesCV(job))
+    );
+    if (index === -1) break;
+    const [job] = queue.splice(index, 1);
+    if (job.limitMs > 60000) longRunning = true;
+    if (usesCV(job)) cvRunning = true;
     job.signal.removeEventListener("abort", job.cancel);
     job.waiting?.(0);
     running++;
@@ -129,6 +137,8 @@ function drain() {
       .finally(() => {
         clients.delete(job.id);
         running--;
+        if (job.limitMs > 60000) longRunning = false;
+        if (usesCV(job)) cvRunning = false;
         drain();
       });
   }

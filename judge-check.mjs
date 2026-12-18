@@ -25,6 +25,10 @@ const stage = (id) => stages.find((s) => s.id === id);
 const testsFor = (id) => stage(id).tests;
 
 const correctSolutions = [
+  ...["frieren", "miku", "yuuka"].map((name, i) => ({
+    id: i + 5,
+    code: readFileSync("problems/" + name + "/solution.py", "utf8"),
+  })),
   {
     id: 1,
     code: `print(1)`,
@@ -35,7 +39,7 @@ const correctSolutions = [
   },
   {
     id: 3,
-    code: `n = int(input())\nprint(n * (n - 1) // 2)`,
+    code: readFileSync("problems/denji/solution.py", "utf8"),
   },
   {
     id: 4,
@@ -84,9 +88,9 @@ const wrongSolutions = [
   },
   {
     id: 3,
-    code: `n = int(input())\nprint(n * (n + 1) // 2)`,
-    expectedPass: 0,
-    firstFail: { input: "4", expected: "6", output: "10" },
+    code: `input()\nprint(sum(map(int,input().split())))`,
+    expectedPass: 1,
+    firstFail: { input: testsFor(3)[0][0], expected: "33", output: "47" },
   },
   {
     id: 4,
@@ -217,25 +221,52 @@ check("timeout marks the test and leaves later tests unrun", async () => {
   }
 });
 
-check("seeded cross-check of 32 extra inputs", async () => {
+check("seeded cross-check of 56 extra inputs", async () => {
   let seed = 101;
   const rand = () => 1 + ((seed = (seed * 48271) % 2147483647) % 200);
   for (const { id, code } of correctSolutions) {
     const tests = Array.from({ length: 8 }, () => {
       const n = rand(),
         k = rand();
-      let answer = 0;
+
       if (id === 1) return [`${n} ${k} ${rand()} ${rand() % 101}`, "1"];
       if (id === 2)
         return [
           `6\nEXP ${n}\nSAVE\nEXP ${k}\nDIE\nDIE\nEXP ${k}`,
           `${n + k} ${k} 2`,
         ];
-      if (id === 3) for (let i = 1; i < n; i++) answer += i;
+      if (id === 3) {
+        const a = Array.from({ length: 9 }, rand);
+        let best = 0;
+        for (let mask = 0; mask < 512; mask++) {
+          if (mask & (mask >> 1) & (mask >> 2)) continue;
+          best = Math.max(
+            best,
+            a.reduce((s, x, j) => s + ((mask >> j) & 1) * x, 0),
+          );
+        }
+        const goal = 4 * k;
+        return [`9 ${goal}\n${a.join(" ")}`, String(best >= goal ? best : -1)];
+      }
       if (id === 4) {
         return [`3 2\n1 2 ${n}\n2 3 ${k}`, String(n + k + Math.max(n, k))];
       }
-      return [id === 3 ? String(n) : n + " " + k, String(answer)];
+      if (id === 5) {
+        const w = 3 + n % 50;
+        return [["3 " + w, ...Array(3).fill("#".repeat(w)), "###", "###", "###"].join("\n"), String(w - 2)];
+      }
+      if (id === 6) {
+        const w = 1 + n % 35;
+        const pixels = Array(w).fill("50A0BE").join(" ");
+        const points = Array.from({length:w}, (_, x) => x + " 0");
+        return ["1 " + w + " " + w + "\n0 0\n0 " + (w-1) + "\n" + pixels, [w, ...points].join("\n")];
+      }
+      if (id === 7) {
+        const size = 1 + n % 8;
+        const view = Array(size).fill("#".repeat(size)).join("\n");
+        return [size + " " + k + ("\n1 " + (k%4) + "\n" + view).repeat(3), String(343 * size**3 * k)];
+      }
+      throw Error("Missing generator for stage " + id);
     });
     assert.ok((await run(code, tests)).results.every((r) => r.pass));
   }

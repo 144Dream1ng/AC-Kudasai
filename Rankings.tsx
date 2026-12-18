@@ -300,7 +300,7 @@ export default function Rankings({ list, me, initial }: RankingsProps) {
                           </td>
                           <td>
                             <span className="rankings-person">
-                              <span>{item.name || "이름 없음"}</span>
+                              <span>{item.name || "닉네임 없음"}</span>
                               {mine && (
                                 <span className="rankings-me-badge">나</span>
                               )}
@@ -427,7 +427,7 @@ export default function Rankings({ list, me, initial }: RankingsProps) {
                         </td>
                         <td>
                           <span className="rankings-person">
-                            <span>{row.name || "이름 없음"}</span>
+                            <span>{row.name || "닉네임 없음"}</span>
                             {mine && (
                               <span className="rankings-me-badge">나</span>
                             )}

@@ -8,7 +8,7 @@ import {
 } from "node:fs";
 import { join, dirname, resolve, relative } from "node:path";
 import { execFileSync } from "node:child_process";
-const root = process.argv[2] || "release/AC-Server-v2.4.0",
+const root = process.argv[2] || "release/AC-Server-v2.6.0",
   app = root + "/app";
 mkdirSync(app + "/runtime", { recursive: true });
 const base = process.env.WINDIR + "/Microsoft.NET/Framework64/v4.0.30319";
@@ -32,6 +32,8 @@ for (const file of [
   "server.mjs",
   "room.mjs",
   "stages.mjs",
+  "vision.mjs",
+  "advanced.mjs",
   "judge.mjs",
   "numpy-judge.mjs",
   "judge-worker.mjs",
@@ -45,6 +47,18 @@ copyFileSync(process.execPath, app + "/node.exe");
 copyFileSync("manager/guide.txt", root + "/START.txt");
 copyFileSync("manager/Start Server.bat", root + "/Start Server.bat");
 cpSync("dist", app + "/dist", { recursive: true });
+for (const name of ["frieren", "miku", "yuuka"]) {
+  const dir = "problems/" + name;
+  mkdirSync(join(app, dir), { recursive: true });
+  for (const file of ["ac-tests.json", "samples.json"])
+    copyFileSync(join(dir, file), join(app, dir, file));
+}
+for (const name of ["elaina", "09-nozomi", "anya", "ed"]) {
+  const dir = "problems/" + name;
+  mkdirSync(join(app, dir), { recursive: true });
+  for (const file of ["ac-tests.json", "problem.md"])
+    copyFileSync(join(dir, file), join(app, dir, file));
+}
 const seen = new Set();
 function dep(name, parent) {
   let dir = resolve(parent, "node_modules", name);
@@ -79,6 +93,7 @@ for (const name of [
   "monaco-editor",
   "react",
   "react-dom",
+  "react-markdown", "remark-math", "remark-gfm", "rehype-katex", "katex",
   "lucide-react",
   "@fontsource-variable/noto-sans-kr",
   "socket.io-client",

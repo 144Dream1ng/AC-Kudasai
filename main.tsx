@@ -1,3 +1,9 @@
+import Markdown from "react-markdown";
+import gfm from "remark-gfm";
+import math from "remark-math";
+import katex from "rehype-katex";
+import "katex/dist/katex.min.css";
+import { stageCount, stageNumbers, stageLabel, stageCode } from "./stageLabels";
 import { Analysis, Backups, Encore, type Report } from "./Encore";
 import Practice from "./Practice";
 import Roster from "./Roster";
@@ -83,9 +89,9 @@ const socket = io({
 type Team = {
   id: string;
   name: string;
-  members: { id: string; name: string; num?: number }[];
 };
 export type Row = {
+  request?: string;
   counts: { stage: number; n: number; success: number | null }[];
   id: string;
   num: number;
@@ -100,6 +106,8 @@ export type Row = {
 };
 
 type Stage = {
+  markdown?: string;
+  limitMs: number;
   id: number;
   title: string;
   story: string;
@@ -153,9 +161,22 @@ function Gate({
   connected: boolean;
 }) {
   const [team, choose] = state(""),
-    [id, set] = state(""),
-    [code, pin] = state("");
-  const members = teams.find((t) => t.id === team)?.members || [];
+    [name, setName] = state(""),
+    [code, pin] = state(""),
+    [duplicate, setDuplicate] = state(false);
+  useEffect(() => {
+    const receive = () => {
+      setDuplicate(true);
+    };
+    const clear = () => setDuplicate(false);
+    socket.on("duplicate", receive).on("notice", clear);
+    return () => {
+      socket.off("duplicate", receive).off("notice", clear);
+    };
+  }, []);
+  function join(resume = false) {
+    socket.emit("login", { name, team, pin: code, resume });
+  }
   return (
     <main className="gate">
       <ThemeButton />
@@ -172,16 +193,16 @@ function Gate({
               sessionStorage.teacher = code;
               socket.auth = { teacher: code };
               socket.disconnect().connect();
-            } else socket.emit("login", { id, team, code });
+            } else join();
           }}
         >
-          <h2>{teacher ? "강사 현황판" : "학생 로그인"}</h2>
+          <h2>{teacher ? "강사 현황판" : "수업 입장"}</h2>
           {!teacher && (
             <>
               <p>
                 {teams.length
-                  ? "내 팀과 이름을 선택해 주세요."
-                  : "강사가 명단을 등록하면 여기에 표시돼요."}
+                  ? "팀을 고르고 수업에서 사용할 닉네임을 입력하세요."
+                  : "강사가 팀을 등록하면 여기에 표시돼요."}
               </p>
               <select
                 className="team-select"
@@ -190,8 +211,7 @@ function Gate({
                 value={team}
                 onChange={(e) => {
                   choose(e.target.value);
-                  set("");
-                  pin("");
+                  setDuplicate(false);
                 }}
               >
                 <option value="">팀 선택</option>
@@ -201,46 +221,57 @@ function Gate({
                   </option>
                 ))}
               </select>
-              <select
-                className="team-select"
+              <input
+                aria-label="닉네임"
+                autoComplete="off"
                 required
-                disabled={!team}
-                aria-label="이름 선택"
-                value={id}
-                onChange={(e) => set(e.target.value)}
-              >
-                <option value="">이름 선택</option>
-                {members.map((m) => (
-                  <option value={m.id} key={m.id}>
-                    {m.name}
-                    {members.filter((v) => v.name === m.name).length > 1
-                      ? " · " + m.num + "번"
-                      : ""}
-                  </option>
-                ))}
-              </select>
+                maxLength={20}
+                placeholder="닉네임 (최대 20자)"
+                value={name}
+                onChange={(e) => {
+                  setName(e.target.value);
+                  setDuplicate(false);
+                }}
+              />
             </>
           )}
           <input
             autoComplete="off"
             type="password"
             required
-            placeholder={teacher ? "강사 비밀번호" : "개인 코드 4자리"}
+            placeholder={teacher ? "강사 비밀번호" : "수업 비밀번호 4자리"}
+            aria-label={teacher ? "강사 비밀번호" : "수업 비밀번호"}
             inputMode={teacher ? "text" : "numeric"}
             maxLength={teacher ? 128 : 4}
+            pattern={teacher ? undefined : "[0-9]{4}"}
             value={code}
-            onChange={(e) =>
-              pin(teacher ? e.target.value : e.target.value.replace(/\D/g, ""))
-            }
+            onChange={(e) => {
+              pin(teacher ? e.target.value : e.target.value.replace(/\D/g, ""));
+              setDuplicate(false);
+            }}
           />
-          {msg && <p className="bad">{msg}</p>}
+          {msg && (
+            <p role="status" className="bad">
+              {msg}
+            </p>
+          )}
+          {duplicate && (
+            <button
+              type="button"
+              className="resume-btn"
+              disabled={!connected}
+              onClick={() => join(true)}
+            >
+              재입장 요청
+            </button>
+          )}
           <button
             className="primary"
             disabled={
-              !connected || !code || (!teacher && (!id || code.length !== 4))
+              !connected || !code || (!teacher && (!team || !name.trim() || code.length !== 4))
             }
           >
-            {connected ? (teacher ? "현황판 열기" : "로그인") : "연결 중…"}
+            {connected ? (teacher ? "현황판 열기" : "입장하기") : "연결 중…"}
             <ArrowRight />
           </button>
           {!teacher && (
@@ -286,7 +317,7 @@ function Review({ student, close }: { student: Row; close: () => void }) {
         <button onClick={close}>닫기</button>
       </div>
       <div className="row">
-        {[1, 2, 3, 4].map((n) => (
+        {stageNumbers.map((n) => (
           <button
             key={n}
             className={stage === n ? "primary" : ""}
@@ -296,7 +327,7 @@ function Review({ student, close }: { student: Row; close: () => void }) {
               update({ history: [] });
             }}
           >
-            {n}단계
+            {stageLabel(n)}
           </button>
         ))}
       </div>
@@ -338,13 +369,24 @@ function Board({
 }) {
   const [editing, edit] = state(false),
     [reveal, toggle] = state(false),
-    [codes, display] = state<Record<string, string>>({}),
     [student, review] = state<Row | null>(null);
-  async function code(id: string, reset = false) {
-    if (reset && !confirm("기존 코드와 접속 권한을 해제하고 재발급할까요?"))
+  async function respond(r: Row, accept: boolean) {
+    if (
+      accept &&
+      !confirm(
+        r.team +
+          " · " +
+          r.name +
+          " 본인임을 확인했나요? 기존 코드와 제출 기록을 이 기기에서 이어서 사용합니다.",
+      )
+    )
       return;
-    const value = await ask("code", { id, reset });
-    display((prev) => ({ ...prev, [id]: value }));
+    try {
+      const error = await ask("admit", { key: r.request, accept });
+      if (error) alert(error);
+    } catch {
+      alert("응답을 확인할 수 없어요. 연결을 확인하세요.");
+    }
   }
   const [qr, set] = state("");
   const local = ["localhost", "127.0.0.1"].includes(location.hostname);
@@ -356,12 +398,11 @@ function Board({
           disabled={!!result}
           className="primary"
           onClick={() => {
-            display({});
             toggle(false);
             edit(!editing);
           }}
         >
-          {editing ? "현황판으로" : "명단 관리"}
+          {editing ? "현황판으로" : "팀 관리"}
         </button>
         <button
           onClick={async () =>
@@ -390,7 +431,7 @@ function Board({
         <div>
           <small>수업 비밀번호</small>
           <button onClick={() => toggle(!reveal)}>
-            <strong>{reveal ? pin : "••••••"}</strong>
+            <strong>{reveal ? pin : "••••"}</strong>
             {reveal ? "숨김" : "보기"}
           </button>
         </div>
@@ -446,24 +487,38 @@ function Board({
           )}
         </article>
       )}
-      <div hidden={!editing}>
+      {rows
+        .filter((r) => r.request)
+        .map((r) => (
+          <article className="rejoin row" key={r.id}>
+            <strong>재입장 요청</strong> {r.team} · {r.name} · {r.num}번{" "}
+            <span className="spacer" />
+            <button disabled={!connected} onClick={() => respond(r, false)}>
+              거절
+            </button>
+            <button
+              disabled={!connected}
+              className="primary"
+              onClick={() => respond(r, true)}
+            >
+              재입장 승인
+            </button>
+          </article>
+        ))}
+      {editing && (
         <Roster
           teams={teams}
-          save={async (next) => {
-            const ids = new Set(
-              next.flatMap((t) => t.members.map((m) => m.id)),
-            );
-            if (
-              rows.some((r) => !ids.has(r.id)) &&
-              !confirm(
-                "빠진 학생은 접속이 해제되고 명단에서 제외됩니다. 저장할까요?",
-              )
+          counts={
+            new Map(
+              teams.map((t) => [
+                t.id,
+                rows.filter((r) => r.team === t.name).length,
+              ]),
             )
-              return "저장을 취소했습니다.";
-            return await ask("roster", next);
-          }}
+          }
+          save={(next) => ask("roster", next)}
         />
-      </div>
+      )}
       {student && (
         <Review key={student.id} student={student} close={() => review(null)} />
       )}
@@ -472,7 +527,7 @@ function Board({
           ["접속 중", rows.filter((r) => r.online).length],
           ["등록 학생", rows.length],
           ["제출 완료", rows.filter((r) => r.attempts).length],
-          ["전 단계 완료", rows.filter((r) => r.solved === 4).length],
+          ["전 단계 완료", rows.filter((r) => r.solved === stageCount).length],
         ].map(([k, n]) => (
           <article key={k}>
             {k}
@@ -496,14 +551,10 @@ function Board({
           <thead>
             <tr>
               {[
-                "이름",
-                "개인 코드",
+                "닉네임",
                 "접속 상태",
                 "팀",
-                "1단계",
-                "2단계",
-                "3단계",
-                "4단계",
+                ...stageNumbers.map(stageLabel),
                 "제출 횟수",
                 "최근 제출",
               ].map((x) => (
@@ -529,25 +580,13 @@ function Board({
                     {r.name} · {r.num}번
                   </button>
                 </td>
-                <td>
-                  <button
-                    onClick={() =>
-                      codes[r.id]
-                        ? display({ ...codes, [r.id]: "" })
-                        : code(r.id)
-                    }
-                  >
-                    {codes[r.id] || "코드 보기"}
-                  </button>
-                  <button onClick={() => code(r.id, true)}>재발급</button>
-                </td>
                 <td className={r.online ? "ok" : ""}>
                   {r.online
                     ? result
                       ? "종료"
                       : !active
                         ? "일시정지"
-                        : r.solved === 4
+                        : r.solved === stageCount
                           ? "완료"
                           : r.started
                             ? "풀이 중"
@@ -570,7 +609,10 @@ function Board({
         </table>
         {!rows.length && (
           <p className="empty">
-            <Users /> 명단 관리에서 팀과 학생을 추가하세요.
+            <Users />{" "}
+            {teams.length
+              ? "학생이 입장하면 여기에 표시돼요."
+              : "팀 관리에서 팀을 먼저 등록하세요."}
           </p>
         )}
       </article>
@@ -631,11 +673,16 @@ function Problem({
       <div className="scroll statement">
         <div className="banner">
           <div className="tag">
-            #100{stage.id}　 /　 STAGE 0{stage.id}
+            #{1000 + stage.id}　 /　 STAGE {stageCode(stage.id)}
           </div>
           <h1>{stage.title}</h1>
-          <small>시간 제한 2초　·　100점</small>
+          <small>시간 제한 {stage.limitMs / 1000}초　·　100점</small>
         </div>
+        {stage.markdown ? (
+          <div className="full-problem">
+            <Markdown remarkPlugins={[[gfm, {singleTilde: false}], math]} rehypePlugins={[katex]}>{stage.markdown}</Markdown>
+          </div>
+        ) : <>
         <h3>문제</h3>
         <p>{stage.story}</p>
         <p>{stage.task}</p>
@@ -660,6 +707,7 @@ function Problem({
         )}
         <h3>출력</h3>
         <p>{stage.output}</p>
+        </>}
         {[stage.tests[0], ...(stage.extraSamples ?? [])].map(
           ([input, output], i) => (
             <section key={i}>
@@ -676,7 +724,7 @@ function Problem({
                   예제 {i + 1} 불러오기
                 </button>
               )}
-              {stage.explanations?.[i] && <p>{stage.explanations[i]}</p>}
+              {stage.explanations?.[i] && (stage.markdown ? <div className="full-problem"><Markdown remarkPlugins={[[gfm, {singleTilde: false}], math]} rehypePlugins={[katex]}>{stage.explanations[i]}</Markdown></div> : <p>{stage.explanations[i]}</p>)}
             </section>
           ),
         )}
@@ -702,15 +750,17 @@ type Result = {
 };
 let worker: Worker | undefined;
 let ready: Promise<void>;
-function boot() {
-  const w = (worker = new Worker("/runner.js"));
+let hasCV = false;
+function boot(cv = false) {
+  hasCV = cv;
+  const w = (worker = new Worker("/runner.js", {name: cv ? "opencv" : "numpy"}));
   ready = new Promise<void>((resolve, reject) => {
     const fail = () => {
       w.terminate();
       if (worker === w) worker = undefined;
       reject(Error("파이썬을 불러오지 못했어요. 다시 실행해 주세요."));
     };
-    const timer = setTimeout(fail, 45000);
+    const timer = setTimeout(fail, cv ? 90000 : 45000);
     w.onerror = () => {
       clearTimeout(timer);
       fail();
@@ -727,8 +777,13 @@ async function evaluate(
   code: string,
   input: string,
   expected: string,
+  limitMs: number,
 ): Promise<Result> {
-  if (!worker) boot();
+  const needsCV = /\bcv2\b/.test(code);
+  if (!worker || (needsCV && !hasCV)) {
+    worker?.terminate();
+    boot(needsCV);
+  }
   const w = worker!;
   await ready;
   if (worker !== w) throw Error("실행을 중지했어요.");
@@ -748,7 +803,7 @@ async function evaluate(
       if (worker === w) worker = undefined;
       finish("", error);
     };
-    const timer = setTimeout(() => kill("시간 초과 · 2초"), 2000);
+    const timer = setTimeout(() => kill("시간 초과 · " + limitMs / 1000 + "초"), limitMs);
     w.onerror = () => kill("실행 오류");
     w.onmessage = (e) =>
       finish(String(e.data.output ?? ""), e.data.error, e.data.elapsed);
@@ -828,7 +883,7 @@ function Workspace({
     }
     const interval = window.setInterval(flush, 3000);
     window.addEventListener("pagehide", flush);
-    if (!worker) boot();
+    if (!worker) boot(stage.id === 10);
     (async () => {
       const draft = await ask("load", stage.id).catch(() => undefined);
       if (!alive) return;
@@ -879,7 +934,7 @@ function Workspace({
       }));
       const checkImports = () =>
         useNumpy(
-          /\b(?:from\s+numpy\b|import\s+[^\n;#]*\bnumpy\b)/.test(ed.getValue()),
+          /\b(?:from\s+(?:numpy|cv2)\b|import\s+[^\n;#]*\b(?:numpy|cv2)\b)/.test(ed.getValue()),
         );
       checkImports();
       ed.onDidChangeModelContent(() => {
@@ -933,7 +988,7 @@ function Workspace({
     try {
       if (!submit) {
         status("실행 중…");
-        const result = await evaluate(code, input, "");
+        const result = await evaluate(code, input, "", stage.limitMs);
         if (id === running.current)
           print(result.error || result.output || "(출력 없음)");
         return;
@@ -958,7 +1013,7 @@ function Workspace({
       socket.on("judging", notify);
       try {
         const reply = await socket
-          .timeout(300000)
+          .timeout(Math.max(300000, 5 * stage.limitMs + 300000))
           .emitWithAck("submit", { submission, stage: stage.id, code });
         if (id !== running.current) return;
         if (reply.error) throw Error(reply.error);
@@ -990,7 +1045,7 @@ function Workspace({
               ← 문제로 돌아가기
             </button>
             <b>
-              #100{stage.id}　{stage.title}
+              #{1000 + stage.id}　{stage.title}
             </b>
           </div>
           <Rankings list={stats} me={name} initial={page} />
@@ -1034,8 +1089,8 @@ function Workspace({
             <CodeXml />
             main.py
             <span className="spacer" />
-            <small title="NumPy 2.2.5 · 실행, 개인 테스트, 제출 지원">
-              Python 3 · NumPy
+            <small title="NumPy 2.2.5 · OpenCV 4.11 · 실행, 개인 테스트, 제출 지원">
+              Python 3 · NumPy · OpenCV
             </small>
             <button
               title="글자 작게"
@@ -1075,7 +1130,7 @@ function Workspace({
             <div className="row title">
               <div>
                 <small>
-                  #100{stage.id}　 {stage.title}
+                  #{1000 + stage.id}　 {stage.title}
                 </small>
                 <h2>{tab}</h2>
               </div>
@@ -1188,7 +1243,7 @@ function Workspace({
                         <ChartNoAxesColumn />
                         통계 보기
                       </button>
-                      {score === 100 && stage.id < 4 ? (
+                      {score === 100 && stage.id < stageCount ? (
                         <button
                           className="primary"
                           disabled={!unlocked}
@@ -1255,8 +1310,7 @@ function Workspace({
           </dialog>
           {numpy && (
             <div className="numpy-info">
-              NumPy 제출 가능 · 채점 환경을 준비하는 시간은 2초 제한에 포함되지
-              않아요.
+              NumPy 제출 가능 · OpenCV(cv2) 지원 · 패키지 준비 시간은 제외해요.
             </div>
           )}
           <div className="dock">
@@ -1269,7 +1323,7 @@ function Workspace({
               sample={samples[0]}
               disabled={!loaded || !!busy}
               getCode={() => editor.current!.getValue()}
-              evaluate={evaluate}
+              evaluate={(code, input, expected) => evaluate(code, input, expected, stage.limitMs)}
               abort={() => {
                 worker?.terminate();
                 worker = undefined;
@@ -1414,9 +1468,13 @@ function App() {
       .on("pin", savePin)
       .on("board", update)
       .on("denied", () => warn("비밀번호를 확인해 주세요."))
+      .on("duplicate", warn)
       .on("notice", warn);
     socket.connect();
   }, []);
+  useEffect(() => {
+    document.querySelector('.desk nav [aria-current="step"]')?.scrollIntoView({block: "nearest"});
+  }, [current, expanded, active, progress.stages.length]);
   function go(n: number) {
     choose(n);
     sessionStorage.currentStage = String(n);
@@ -1498,12 +1556,15 @@ function App() {
                   <input
                     required
                     type="password"
-                    placeholder="수업 비밀번호"
+                    placeholder="수업 비밀번호 4자리"
+                    inputMode="numeric"
+                    maxLength={4}
+                    pattern="[0-9]{4}"
                     value={pass}
-                    onChange={(e) => enter(e.target.value)}
+                    onChange={(e) => enter(e.target.value.replace(/\D/g, ""))}
                   />
                   {msg && <p className="bad">{msg}</p>}
-                  <button disabled={!connected} className="primary">
+                  <button disabled={!connected || pass.length !== 4} className="primary">
                     시작하기
                   </button>
                 </form>
@@ -1526,10 +1587,10 @@ function App() {
             {expanded && (
               <div className="progress">
                 <small>
-                  학습 진행률　{best.filter((b) => b === 100).length} / 4
+                  학습 진행률　{best.filter((b) => b === 100).length} / {stageCount}
                 </small>
                 <progress
-                  max={4}
+                  max={stageCount}
                   value={best.filter((b) => b === 100).length}
                 />
               </div>
@@ -1538,18 +1599,18 @@ function App() {
               <button
                 key={i}
                 disabled={!stages[i]}
-                aria-label={i + 1 + "단계"}
+                aria-label={stageLabel(i + 1)}
                 aria-current={stage.id === i + 1 ? "step" : undefined}
                 className={"step " + (v === 100 ? "done" : "")}
                 onClick={() => go(i + 1)}
               >
                 <span>
-                  {v === 100 ? <CheckCircle2 /> : !stages[i] ? <Lock /> : i + 1}
+                  {v === 100 ? <CheckCircle2 /> : !stages[i] ? <Lock /> : i + 1 === stageCount ? "ED" : i + 1}
                 </span>
                 {expanded && (
                   <div>
                     <small>
-                      STEP 0{i + 1}
+                      STEP {stageCode(i + 1)}
                       {" · "}
                       {v === 100
                         ? "완료"

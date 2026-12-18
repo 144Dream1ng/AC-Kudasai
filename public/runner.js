@@ -2,7 +2,8 @@ importScripts("/py/pyodide.js");
 let py;
 async function init() {
   py = await loadPyodide({ indexURL: "/py/" });
-  await py.loadPackage("numpy");
+  await py.loadPackage(self.name === "opencv" ? "opencv-python" : "numpy");
+  if (self.name === "opencv") py.runPython("import cv2; del cv2");
   postMessage({ ready: true });
 }
 init().catch((e) => postMessage({ error: String(e) }));

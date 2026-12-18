@@ -114,7 +114,9 @@
   text-align: left;
 }
 .wide .step {
-  height: 72px;
+  min-height: 72px;
+  height: auto;
+  padding-block: 8px;
 }
 .step span {
   border: 1px solid #524c68;
@@ -145,7 +147,13 @@
   opacity: 0.62;
   background: transparent;
 }
+.step span { flex-shrink: 0; }
+.step div { min-width: 0; }
 .step b {
+  white-space: normal;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+  line-height: 1.25;
   display: block;
   font-size: 13px;
   margin-top: 4px;
@@ -382,3 +390,23 @@ progress {
     gap: 6px;
   }
 }
+
+.full-problem {
+  line-height: 1.8;
+  overflow-wrap: anywhere;
+}
+.statement .full-problem h2, .statement .full-problem h3 {
+  margin: 1.6em 0 .65em;
+  font-size: 1.1em;
+}
+.statement .full-problem p { white-space: normal; }
+.full-problem pre, .full-problem .katex-display, .full-problem table {
+  display: block;
+  overflow-x: auto;
+  max-width: 100%;
+}
+.full-problem pre { padding: 12px; background: #8881; white-space: pre; }
+.full-problem table :is(th,td) { white-space: normal; padding: 6px; }
+.full-problem li { margin-bottom: .4em; }
+.board article:has(>table), .review .row { overflow-x: auto; }
+.review .row button { flex-shrink: 0; }

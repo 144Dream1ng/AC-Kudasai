@@ -6,13 +6,13 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { io } from "socket.io-client";
 import assert from "node:assert/strict";
-const cwd = resolve(process.argv[2] || "release/AC-Server-v2.4.0/app");
+const cwd = resolve(process.argv[2] || "release/AC-Server-v2.6.0/app");
 const size = Number(process.argv[3] || 20);
 assert.ok([20, 30].includes(size));
 const dir = mkdtempSync(join(tmpdir(), "ac-check-"));
 const secret = () => randomBytes(18).toString("hex");
 const password = secret(),
-  pin = secret();
+  pin = "0542";
 const boot = () =>
   spawn(join(cwd, "node.exe"), ["server.mjs"], {
     cwd,
@@ -47,26 +47,19 @@ try {
   let t = socket({ teacher: password });
   await wait(t, "board");
   const directory = wait(t, "directory");
-  assert.equal(
-    await call(t, "roster", [
-      {
-        name: "교실 테스트",
-        members: Array.from({ length: size }, (_, i) => ({ name: "학생" + i })),
-      },
-    ]),
-    "",
-  );
+  assert.equal(await call(t, "roster", [{ name: "교실 테스트" }]), "");
   const [team] = await directory;
+  assert.deepEqual(Object.keys(team).sort(), ["id", "name"]);
   const group = await Promise.all(
     Array.from({ length: size }, async (_, i) => {
-      const s = socket({ token: secret() });
-      const publicTeams = await wait(s, "directory");
-      assert.ok(!JSON.stringify(publicTeams).includes('"code"'));
-      const { id } = team.members[i];
-      const code = await call(t, "code", { id });
+      const s = socket({});
+      assert.deepEqual(await wait(s, "directory"), [team]);
       s.once("session", (token) => (s.token = token));
-      s.emit("login", { team: team.id, id, code });
-      assert.equal((await wait(s, "progress")).stages.length, 0);
+      s.once("entered", (u) => (s.member = u));
+      s.emit("login", { team: team.id, name: "학생" + i, pin });
+      const { stages } = await wait(s, "progress");
+      assert.equal(stages.length, 1);
+      assert.equal(stages[0].tests.length, 1);
       return s;
     }),
   );
@@ -80,10 +73,12 @@ try {
       bytes: 0,
       ms: 0,
     });
-  assert.ok((await submit(a, "print(1)")).error);
-  for (const s of group) s.emit("unlock", pin);
-  const first = await wait(a, "progress");
-  assert.equal(first.stages[0].tests.length, 1);
+  const guest = socket({});
+  await wait(guest, "directory");
+  assert.ok((await submit(guest, "print(1)")).error);
+  guest.emit("login", { team: team.id, name: "학생0", pin });
+  assert.match(await wait(guest, "notice"), /사용 중/);
+  assert.ok(await call(t, "roster", []));
   assert.equal(
     await call(a, "score", {
       stage: 1,
@@ -130,16 +125,9 @@ try {
     Math.round(performance.now() - start),
     "ms",
   );
-  const member = team.members[0],
-    old = await call(t, "code", { id: member.id });
+  const member = a.member;
   const moved = wait(a, "entered");
-  assert.equal(
-    await call(t, "roster", [
-      { ...team, members: team.members.slice(1) },
-      { name: "이동 테스트", members: [member] },
-    ]),
-    "",
-  );
+  assert.equal(await call(t, "roster", [{ ...team, name: "이동 테스트" }]), "");
   assert.equal((await moved).team, "이동 테스트");
   const inspect = await call(t, "inspect", { id: member.id, stage: 1 });
   assert.equal(inspect.history.length, 3);
@@ -154,10 +142,19 @@ try {
     null,
   );
   const revoke = wait(a, "revoked");
-  const fresh = await call(t, "code", { id: member.id, reset: true });
-  assert.notEqual(old, fresh);
+  a.emit("logout");
   await revoke;
-  console.log("team move, privacy, code reset ok");
+  guest.emit("login", { team: team.id, name: "학생0", pin });
+  await wait(guest, "duplicate");
+  const request = wait(t, "board");
+  guest.emit("login", { team: team.id, name: "학생0", pin, resume: true });
+  const key = (await request).find((r) => r.id === member.id).request;
+  assert.ok(key);
+  const denied = wait(guest, "notice");
+  assert.equal(await call(t, "admit", { key, accept: false }), "");
+  assert.match(await denied, /승인되지/);
+  assert.ok((await submit(guest, "print(1)")).error);
+  console.log("rename, privacy, duplicate and rejection ok");
   const b = group[1];
   assert.equal(await call(b, "draft", { stage: 2, code: "print(345)" }), true);
   const saved = wait(t, "backups");
@@ -198,12 +195,12 @@ try {
   assert.equal(await call(t, "backup", file), "");
   await lost;
   const restored = await call(t, "inspect", {
-    id: team.members[1].id,
+    id: group[1].member.id,
     stage: 2,
   });
   assert.equal(restored.draft.code, "print(345)");
   assert.equal(
-    (await call(t, "inspect", { id: team.members[1].id, stage: 1 })).history
+    (await call(t, "inspect", { id: group[1].member.id, stage: 1 })).history
       .length,
     1,
   );

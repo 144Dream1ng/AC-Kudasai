@@ -23,6 +23,7 @@
 }
 .review .row {
   margin-bottom: 15px;
+  flex-wrap: wrap;
 }
 .review pre,
 .source-code {
@@ -110,6 +111,13 @@ body .roster button {
     margin: 0 auto;
     padding: 8px;
   }
+  .board table {
+    font-size: 12px;
+  }
+  .board th,
+  .board td {
+    padding: 8px 10px;
+  }
 }
 
 button:focus-visible,
@@ -165,7 +173,7 @@ summary:focus-visible {
 }
 .meters {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
   gap: 20px;
 }
 .meters progress {
@@ -508,4 +516,63 @@ dialog.practice[open] {
   font-size: 13px;
   color: var(--muted);
   line-height: 1.7;
+}
+.team-editor {
+  margin: 20px 0;
+  max-width: 760px;
+}
+.team-editor h2,
+.team-editor label {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.team-editor p {
+  color: var(--muted);
+  margin: 8px 0 16px;
+}
+.team-editor label {
+  flex-wrap: wrap;
+  margin: 16px 0;
+  color: inherit;
+  font-size: 14px;
+}
+.team-editor textarea {
+  flex: 1 0 100%;
+  height: 110px;
+  resize: vertical;
+  font: inherit;
+  line-height: 1.6;
+}
+.team-entry {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 48px auto;
+  gap: 10px;
+  align-items: center;
+  margin-bottom: 8px;
+}
+.team-entry small {
+  justify-content: center;
+}
+.team-entry button:disabled {
+  cursor: not-allowed;
+}
+.rejoin {
+  padding: 16px;
+  margin: 14px 0;
+  border-color: var(--violet);
+}
+.rejoin strong,
+.resume-btn {
+  color: var(--violet);
+}
+.gate input[aria-label="닉네임"] {
+  margin: 12px 0 0;
+}
+.gate input[aria-label="수업 비밀번호"] {
+  margin-top: 12px;
+}
+.gate form button.resume-btn {
+  border: 1px solid var(--line);
+  margin-bottom: 10px;
 }

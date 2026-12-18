@@ -14,6 +14,10 @@ assert.deepEqual(
   stages[1].tests,
   JSON.parse(readFileSync("problems/rezero/ac-tests.json", "utf8")),
 );
+assert.deepEqual(
+  stages[2].tests,
+  JSON.parse(readFileSync("problems/denji/ac-tests.json", "utf8")),
+);
 const dir = mkdtempSync(join(tmpdir(), "ac-test-"));
 const server = spawn(process.execPath, ["server.mjs"], {
   cwd: process.env.AC_TEST_APP || process.cwd(),
@@ -21,7 +25,7 @@ const server = spawn(process.execPath, ["server.mjs"], {
     ...process.env,
     HOST: "127.0.0.1",
     TEACHER_PASSWORD: "test",
-    CLASS_PASSWORD: "530142",
+    CLASS_PASSWORD: "0142",
     PORT: "0",
     DATA_DIR: dir,
   },
@@ -69,52 +73,28 @@ try {
   await hit(t, "화이트 모드");
   await t.locator("input").fill("test");
   await hit(t, "현황판 열기");
-  await hit(t, "명단 관리");
-  await t
-    .locator(".roster textarea")
-    .fill("레전드 PS팀\t김학생\n레전드 PS팀\t김학생\n팬클럽 A팀\t이학생");
-  await hit(t, "명단에 추가");
-  await hit(t, "저장");
-  await t.getByText("명단을 저장했습니다.").waitFor();
-  await t.evaluate(() => window.scrollTo(0, 0));
+  await hit(t, "팀 관리");
+  await t.getByLabel("새 팀 이름").fill("레전드 PS팀\n팬클럽 A팀");
+  await hit(t, "팀 저장");
+  await t.getByText("팀을 저장했어요.").waitFor();
   await t.screenshot({ path: ".test-roster.png" });
-  await t.locator(".roster input[type=file]").setInputFiles({
-    name: "teams.json",
-    mimeType: "application/json",
-    buffer: Buffer.from(JSON.stringify([{ 팀: "테스트 팀", 이름: "테스트" }])),
-  });
-
-  await t.locator('.roster input[value="테스트 팀"]').waitFor();
-  await hit(t, "되돌리기");
   await hit(t, "현황판으로");
-  async function getCode(i) {
-    const row = t.locator("tbody tr").nth(i);
-    await row.getByText("코드 보기").click();
-    return await row.getByText(/^\d{4}$/).innerText();
-  }
-  const first = await getCode(0),
-    second = await getCode(2);
-  async function login(p, teamIndex, code) {
+  async function login(p, teamIndex, name, pin = "0142") {
     await p.getByLabel("팀 선택").selectOption({ index: teamIndex });
-    await p.getByLabel("이름 선택").selectOption({ index: 1 });
-    await p.getByPlaceholder("개인 코드 4자리").fill(code);
-    await hit(p, "로그인");
+    await p.getByLabel("닉네임", { exact: true }).fill(name);
+    await p.getByLabel("수업 비밀번호").fill(pin);
+    await hit(p, "입장하기");
   }
-  await a.screenshot({ path: ".test-gate.png" });
-  await login(a, 1, second);
-  await a.getByText("코드를 확인해 주세요.").waitFor();
+  const first = "코딩냥";
+  await login(a, 1, first, "0000");
+  await a.getByText("수업 비밀번호를 확인해 주세요.").waitFor();
   await login(a, 1, first);
-  await login(b, 2, second);
-  await a.getByText("수업 시작 대기 중").waitFor();
-  async function unlock(p) {
-    await p.getByPlaceholder("수업 비밀번호").fill("530142");
-    await hit(p, "시작하기");
-    await p.locator(".monaco-editor").waitFor();
-  }
-  await unlock(a);
-  assert.equal(await b.locator(".monaco-editor").count(), 0);
-  await unlock(b);
-  console.log("roster login ok");
+  await a.locator(".monaco-editor").waitFor();
+  await login(b, 1, "  코딩냥  ");
+  await b.getByText(/같은 팀에서 이미/).waitFor();
+  await login(b, 2, "별빛");
+  await b.locator(".monaco-editor").waitFor();
+  console.log("teams, nickname registration & duplicate protection ok");
   async function code(src) {
     await a.locator(".view-lines").click({ position: { x: 42, y: 10 } });
     await a.keyboard.press("Control+a");
@@ -130,7 +110,7 @@ try {
     assert.equal((await lines.innerText()).trim(), "");
   }
   await expectEmpty();
-  assert.equal(await a.locator("aside h1").innerText(), "진심 펀치");
+  assert.equal(await a.locator("aside .banner h1").innerText(), "진심 펀치");
   assert.equal(
     await a.locator(".console textarea").inputValue(),
     "999999 999 10 0",
@@ -252,12 +232,24 @@ try {
     .getByText("print(int(input().split()[0]))")
     .waitFor();
   const c = await page();
-  await login(c, 1, first);
+  await c.getByLabel("팀 선택").selectOption({ index: 1 });
+  await c.getByLabel("닉네임", { exact: true }).fill("새싹");
+  await c.screenshot({ path: ".test-gate.png" });
+  await click("로그아웃");
   await a.getByText("이전 접속이 종료되었습니다.").waitFor();
-  await c.getByText("999", { exact: true }).first().waitFor();
-  await login(a, 1, first);
-  await a.locator(".monaco-editor").waitFor();
-  console.log("stats, draft, history, takeover ok");
+  async function resume(p) {
+    await login(p, 1, first);
+    await hit(p, "재입장 요청");
+    await p.getByText(/이 탭에서 기다려/).waitFor();
+    t.once("dialog", (d) => d.accept());
+    await hit(t, "재입장 승인");
+    await p.getByText("999", { exact: true }).first().waitFor();
+  }
+  await resume(c);
+  await c.close();
+  await t.locator("tbody tr").first().getByText("오프라인").waitFor();
+  await resume(a);
+  console.log("stats, history, teacher approved return and draft ok");
   await code("while True: pass");
   await click("테스트 케이스");
   await click("전체 실행");
@@ -278,27 +270,36 @@ try {
   await a.locator(".monaco-editor").waitFor();
   for (const [i, solution] of [
     readFileSync("problems/rezero/solution.py", "utf8"),
-    "n=int(input())\\nprint(n*(n-1)//2)",
+    readFileSync("problems/denji/solution.py", "utf8"),
     readFileSync("problems/hitori/solution.py", "utf8"),
+    ...["frieren", "miku", "yuuka", "elaina", "09-nozomi", "anya", "ed"].map(name =>
+      readFileSync("problems/" + name + "/solution.py", "utf8")),
   ].entries()) {
     await expectEmpty();
     await a.locator(".view-lines").click({ position: { x: 42, y: 10 } });
     await a.keyboard.press("Control+a");
-    if (i === 1) await a.keyboard.insertText(solution.replaceAll("\\n", "\n"));
-    else
-      await a.evaluate((src) => {
-        const clipboardData = new DataTransfer();
-        clipboardData.setData("text/plain", src);
-        document.activeElement.dispatchEvent(
-          new ClipboardEvent("paste", {
-            bubbles: true,
-            cancelable: true,
-            clipboardData,
-          }),
-        );
-      }, solution);
-    if (i === 0) {
-      const samples = [stages[1].tests[0], ...stages[1].extraSamples];
+    await a.evaluate((src) => {
+      const clipboardData = new DataTransfer();
+      clipboardData.setData("text/plain", src);
+      document.activeElement.dispatchEvent(
+        new ClipboardEvent("paste", {
+          bubbles: true,
+          cancelable: true,
+          clipboardData,
+        }),
+      );
+    }, solution);
+    if (i !== 2) {
+      const stage = stages[i + 1];
+      const name = ["rezero", "denji", "hitori", "frieren", "miku", "yuuka", "elaina", "09-nozomi", "anya", "ed"][i];
+      assert.equal(await a.locator("aside .banner h1").innerText(), stage.title);
+      if (i >= 6) {
+        assert.equal(await a.locator(".katex-error, .full-problem del").count(), 0);
+        await a.locator("nav .step[aria-current]").waitFor();
+        await a.screenshot({path: ".test-" + name + ".png"});
+      }
+      if (i === 1) await a.screenshot({ path: ".test-denji.png" });
+      const samples = [stage.tests[0], ...stage.extraSamples];
       for (const [index, [input, expected]] of samples.entries()) {
         await click(`예제 ${index + 1} 불러오기`);
         assert.equal(await a.locator(".console textarea").inputValue(), input);
@@ -306,10 +307,10 @@ try {
         await a
           .locator(".console pre")
           .getByText(expected, { exact: true })
-          .waitFor();
-        if (!index) await a.screenshot({ path: ".test-rezero-example.png" });
+          .waitFor({timeout: 45000});
+        if (!index) await a.screenshot({ path: `.test-${name}-example.png` });
       }
-      console.log("Re:Zero samples 3/3");
+      console.log(name + " samples " + samples.length + "/" + samples.length);
     }
     if (i === 2) {
       await a
@@ -344,8 +345,8 @@ try {
       console.log("Hitori samples 3/3");
     }
     await click("제출");
-    await a.getByText("정답!", { exact: true }).waitFor();
-    await click(i === 2 ? "모든 단계 완료" : "다음 단계");
+    await a.getByText("정답!", { exact: true }).waitFor({timeout: i === 9 ? 420000 : 180000});
+    await click(i === stages.length - 2 ? "모든 단계 완료" : "다음 단계");
   }
   t.on("dialog", (d) => d.accept());
   await hit(t, "수업 일시정지");
@@ -354,7 +355,7 @@ try {
   await a.locator(".monaco-editor").waitFor();
   console.log("all stages ok");
   await hit(t, "수업 종료");
-  await a.getByText(/400 \/ 400점/).waitFor();
+  await a.getByText(/1100 \/ 1100점/).waitFor();
   await a.getByText("올클리어상").waitFor();
   await a
     .locator(".place1")

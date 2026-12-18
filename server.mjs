@@ -91,90 +91,77 @@ const io = new Server(server, {
 });
 
 const studentFile = dir + "/class.txt";
-if (!process.env.CLASS_PASSWORD && !existsSync(studentFile))
-  writeFileSync(studentFile, String(randomInt(100000, 1000000)), {
-    mode: 0o600,
-  });
-const pin =
-  process.env.CLASS_PASSWORD || readFileSync(studentFile, "utf8").trim();
-if (!pin || pin === password) throw Error("Set a separate class password");
+function classPassword() {
+  const configured = process.env.CLASS_PASSWORD;
+  if (configured !== undefined) {
+    if (!/^\d{4}$/.test(configured) || configured === password)
+      throw Error("CLASS_PASSWORD must be four digits distinct from the teacher password");
+    return configured;
+  }
+  const existing = existsSync(studentFile) ? readFileSync(studentFile, "utf8").trim() : "";
+  if (/^\d{4}$/.test(existing) && existing !== password) return existing;
+  let next;
+  do {
+    next = String(randomInt(10000)).padStart(4, "0");
+  } while (next === password);
+  writeFileSync(studentFile, next, { mode: 0o600 });
+  return next;
+}
+const pin = classPassword();
 const online = new Map(),
   controllers = new Set();
 const uid = () => randomBytes(18).toString("hex");
 const valid = (s) => typeof s === "string" && /^[a-f0-9]{36}$/.test(s);
 const digest = (s) => createHash("sha256").update(s).digest("hex");
-const codes = new Set(
-  db
-    .prepare("SELECT code FROM users")
-    .all()
-    .map((u) => u.code),
-);
-function issue() {
-  if (codes.size >= 10000) throw Error("사용 가능한 코드가 없어요.");
-  let n = randomInt(10000);
-  while (codes.has(String(n).padStart(4, "0"))) n = (n + 1) % 10000;
-  const c = String(n).padStart(4, "0");
-  codes.add(c);
-  return c;
-}
 const user = db.prepare("SELECT * FROM users WHERE id=? AND present=1");
-function directory() {
-  const members = db.prepare(
-    "SELECT id,name,num FROM users WHERE present=1 AND tid=? ORDER BY num",
-  );
-  return db
-    .prepare("SELECT * FROM teams ORDER BY rowid")
-    .all()
-    .map((t) => ({ ...t, members: members.all(t.id) }));
-}
+const directory = () =>
+  db.prepare("SELECT id,name FROM teams ORDER BY rowid").all();
+const normalize = (s) => s.normalize("NFKC").trim().replace(/\s+/gu, " ");
+const canonical = (s) => normalize(s).toLowerCase();
 function changeRoster(teams) {
-  if (!Array.isArray(teams)) throw Error("명단 형식을 확인하세요.");
-  const clean = (s) => {
-    if (
-      typeof s !== "string" ||
-      !s.trim() ||
-      s.trim().length > 48 ||
-      /[\r\n\t]/.test(s)
-    )
-      throw Error("팀명과 이름은 1~48자로 입력하세요.");
-    return s.trim();
-  };
-  const seen = new Set();
-  function unique(id) {
-    if (!id || !valid(id)) id = uid();
-    if (seen.has(id)) throw Error("ID가 중복됐어요.");
-    seen.add(id);
-    return id;
-  }
+  if (!Array.isArray(teams)) throw Error("팀 목록을 확인하세요.");
+  const existing = new Set(directory().map((t) => t.id)),
+    names = new Set();
+  const clean = teams.map((t) => {
+    const name = typeof t?.name === "string" ? normalize(t.name) : "";
+    if (!name || name.length > 48 || /[\p{Cc}\p{Cf}]/u.test(name))
+      throw Error("팀 이름을 1~48자로 입력하세요.");
+    if (names.has(canonical(name))) throw Error("중복된 팀 이름이 있어요.");
+    names.add(canonical(name));
+    if (t.id && !existing.delete(t.id))
+      throw Error("팀 목록이 변경됐어요. 다시 확인하세요.");
+    return { id: t.id || uid(), name };
+  });
+  for (const tid of existing)
+    if (db.prepare("SELECT 1 FROM users WHERE present=1 AND tid=?").get(tid))
+      throw Error("참여 기록이 있는 팀은 삭제할 수 없어요.");
   db.exec("BEGIN");
   try {
-    db.exec("DELETE FROM teams;UPDATE users SET present=0");
-    for (const t of teams) {
-      const tid = unique(t.id),
-        team = clean(t.name);
-      db.prepare("INSERT INTO teams VALUES(?,?)").run(tid, team);
-      for (const m of t.members) {
-        const id = unique(m.id),
-          name = clean(m.name);
-        if (
-          !db
-            .prepare(
-              "UPDATE users SET name=?,team=?,tid=?,present=1 WHERE id=?",
-            )
-            .run(name, team, tid, id).changes
-        )
-          db.prepare(
-            "INSERT INTO users(id,name,team,tid,code) VALUES(?,?,?,?,?)",
-          ).run(id, name, team, tid, issue());
-      }
+    db.exec("DELETE FROM teams");
+    for (const { id, name } of clean) {
+      db.prepare("INSERT INTO teams(id,name) VALUES(?,?)").run(id, name);
+      db.prepare("UPDATE users SET team=? WHERE tid=? AND present=1").run(
+        name,
+        id,
+      );
     }
-    db.exec("UPDATE users SET session=NULL WHERE present=0;COMMIT");
+    db.exec("COMMIT");
   } catch (e) {
     db.exec("ROLLBACK");
-    codes.clear();
-    for (const r of db.prepare("SELECT code FROM users").all())
-      codes.add(r.code);
     throw e;
+  }
+}
+const requests = new Map();
+function clearRequest(s) {
+  const key = s.data.request;
+  if (!key) return;
+  requests.delete(key);
+  delete s.data.request;
+}
+function cancelRequests() {
+  for (const { client } of [...requests.values()]) {
+    clearRequest(client);
+    client.emit("notice", "수업 상태가 바뀌었어요. 다시 입장해 주세요.");
   }
 }
 const records = db.prepare(
@@ -262,6 +249,9 @@ function board() {
       roster.all().map((row) => ({
         ...row,
         online: online.has(row.id),
+        request: [...requests.entries()].find(
+          ([, r]) => r.userId === row.id,
+        )?.[0],
         counts: counts.all(row.id),
         best: progress(row.id).best,
       })),
@@ -350,7 +340,7 @@ function verify(s, key, ok) {
   }
   a.count++;
   attempts.set(key, a);
-  s.emit("notice", "코드를 확인해 주세요.");
+  s.emit("notice", "수업 비밀번호를 확인해 주세요.");
   return false;
 }
 const draft = db.prepare(
@@ -376,9 +366,7 @@ function teacherEvents(s) {
         if (!paused && !ended) return ack("먼저 수업을 일시정지하세요.");
         backups.restore(name);
         readState();
-        codes.clear();
-        for (const r of db.prepare("SELECT code FROM users").all())
-          codes.add(r.code);
+        cancelRequests();
         for (const client of [...online.values()]) kick(client);
         io.emit("directory", directory());
         announce();
@@ -413,21 +401,18 @@ function teacherEvents(s) {
     board();
     ack("");
   });
-  s.on("code", (q, ack) => {
-    if (typeof ack !== "function" || !valid(q?.id)) return;
-    const u = user.get(q.id);
-    if (!u) return ack("");
-    if (q.reset === true) {
-      const c = issue();
-      codes.delete(u.code);
-      db.prepare("UPDATE users SET code=?,session=NULL WHERE id=?").run(
-        c,
-        u.id,
-      );
-      attempts.delete(u.id);
-      kick(online.get(u.id));
-    }
-    ack(user.get(u.id).code);
+  s.on("admit", (data, ack) => {
+    const { key, accept } = data ?? {};
+    if (typeof ack !== "function") return;
+    const req = requests.get(key);
+    if (!req) return ack("만료된 요청이에요.");
+    const u = user.get(req.userId);
+    clearRequest(req.client);
+    if (accept === true && u && !online.has(u.id) && req.client.connected)
+      req.admit(u);
+    else req.client.emit("notice", "재입장 요청이 승인되지 않았어요.");
+    board();
+    ack("");
   });
   s.on("inspect", (q, ack) => {
     if (
@@ -462,6 +447,11 @@ io.on("connection", (socket) => {
   let id, pending;
   function enter(u) {
     id = u.id;
+    for (const { client, userId } of [...requests.values()])
+      if (userId === id) {
+        clearRequest(client);
+        client.emit("notice", "기존 기기에서 다시 연결됐어요.");
+      }
     kick(online.get(id));
     online.set(id, socket);
     refresh(id);
@@ -475,16 +465,86 @@ io.on("connection", (socket) => {
     if (u) enter(u);
     else socket.emit("expired");
   }
-  socket.on("login", (q) => {
-    if (id || !valid(q?.id)) return;
-    const u = user.get(q.id);
-    if (!u || q.team !== u.tid)
-      return socket.emit("notice", "팀과 이름을 확인하세요.");
-    if (!verify(socket, u.id, u.code === q.code)) return;
+  function admit(u) {
+    clearRequest(socket);
     const key = uid();
-    db.prepare("UPDATE users SET session=? WHERE id=?").run(digest(key), u.id);
+    db.prepare(
+      "UPDATE users SET session=?,started=coalesce(started,?) WHERE id=?",
+    ).run(digest(key), Date.now(), u.id);
     socket.emit("session", key);
     enter(u);
+  }
+  socket.on("login", (q) => {
+    if (id) return;
+    if (socket.data.request) {
+      clearRequest(socket);
+      board();
+    }
+    const team =
+      valid(q?.team) &&
+      db.prepare("SELECT * FROM teams WHERE id=?").get(q.team);
+    const name = typeof q?.name === "string" ? normalize(q.name) : "";
+    if (!team) return socket.emit("notice", "팀을 다시 선택해 주세요.");
+    if (!name || name.length > 20 || /[\p{Cc}\p{Cf}]/u.test(name))
+      return socket.emit("notice", "닉네임을 1~20자로 입력해 주세요.");
+    if (
+      !verify(
+        socket,
+        "join:" +
+          socket.handshake.address +
+          ":" +
+          team.id +
+          ":" +
+          canonical(name),
+        q.pin === pin,
+      )
+    )
+      return;
+    const matches = db
+      .prepare("SELECT id,name FROM users WHERE tid=? AND present=1")
+      .all(team.id)
+      .filter((r) => canonical(r.name) === canonical(name));
+    if (matches.length) {
+      const userId = matches[0].id;
+      if (matches.length > 1 || online.has(userId))
+        return socket.emit(
+          "notice",
+          "같은 팀에서 이미 사용 중인 닉네임이에요.",
+        );
+      if (!q.resume)
+        return socket.emit(
+          "duplicate",
+          "이미 기록이 있는 닉네임이에요. 본인 기록이라면 재입장을 요청하세요.",
+        );
+      if ([...requests.values()].some((r) => r.userId === userId))
+        return socket.emit("notice", "이미 재입장 요청이 있어요.");
+      const key = uid();
+      socket.data.request = key;
+      requests.set(key, { client: socket, userId, admit });
+      socket.emit(
+        "notice",
+        "강사에게 재입장을 요청했어요. 이 탭에서 기다려 주세요.",
+      );
+      board();
+      return;
+    }
+    if (q.resume)
+      return socket.emit(
+        "notice",
+        "기존 기록을 찾지 못했어요. 다시 입장해 주세요.",
+      );
+    if (ended || paused)
+      return socket.emit(
+        "notice",
+        ended
+          ? "수업이 종료됐어요."
+          : "수업이 일시정지됐어요. 재개 후 입장해 주세요.",
+      );
+    const newId = uid();
+    db.prepare(
+      "INSERT INTO users(id,name,team,tid,started) VALUES(?,?,?,?,?)",
+    ).run(newId, name, team.name, team.id, Date.now());
+    admit(user.get(newId));
   });
   const live = () => id && online.get(id) === socket;
   const allowed = (stage) =>
@@ -571,6 +631,7 @@ io.on("connection", (socket) => {
         id,
         code,
         tests: stages[stage - 1].tests,
+        limitMs: stages[stage - 1].limitMs,
         signal: controller.signal,
         waiting: (n) => socket.emit("judging", submission, 0, n),
         notify: (i) => socket.emit("judging", submission, i),
@@ -601,8 +662,8 @@ io.on("connection", (socket) => {
       ack({
         error: controller.signal.aborted
           ? "채점을 중단했어요."
-          : /\bnumpy\b/.test(data.code)
-            ? "NumPy 채점 환경을 확인할 수 없어요. 강사에게 알려 주세요. 점수는 기록되지 않았어요."
+          : /\b(?:numpy|cv2)\b/.test(data.code)
+            ? "NumPy·OpenCV 채점 환경을 확인할 수 없어요. 강사에게 알려 주세요. 점수는 기록되지 않았어요."
             : "채점을 완료하지 못했어요. 다시 제출해 주세요.",
       });
     } finally {
@@ -611,6 +672,10 @@ io.on("connection", (socket) => {
     }
   });
   socket.on("disconnect", () => {
+    if (socket.data.request) {
+      clearRequest(socket);
+      board();
+    }
     pending?.abort();
     if (live()) {
       online.delete(id);

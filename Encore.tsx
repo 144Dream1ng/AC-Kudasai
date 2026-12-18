@@ -1,3 +1,4 @@
+import { stageCount, stageNumbers, stageLabel } from "./stageLabels";
 import { useState, useEffect } from "react";
 import {
   Trophy,
@@ -28,13 +29,10 @@ function download(players: Player[]) {
     [
       "순위",
       "번호",
-      "이름",
+      "닉네임",
       "팀",
       "합계",
-      "1단계",
-      "2단계",
-      "3단계",
-      "4단계",
+      ...stageNumbers.map(stageLabel),
       "완료",
       "제출",
     ],
@@ -96,7 +94,7 @@ export function Encore({ result, me }: { result: Report; me?: string }) {
         <article className="personal">
           <span className="eyebrow">MY RECORD</span>
           <h2>
-            {mine.name} · {mine.rank}위　{mine.total} / 400점
+            {mine.name} · {mine.rank}위　{mine.total} / {stageCount * 100}점
           </h2>
           <p>
             {mine.solved}문제 완료　·　{mine.attempts}회 제출
@@ -104,7 +102,7 @@ export function Encore({ result, me }: { result: Report; me?: string }) {
           <div className="meters">
             {mine.best.map((score, i) => (
               <div key={i}>
-                {i + 1}단계 <b>{score === null ? "미제출" : score + "점"}</b>
+                {stageLabel(i + 1)} <b>{score === null ? "미제출" : score + "점"}</b>
                 <progress max="100" value={score ?? 0} />
               </div>
             ))}
@@ -171,13 +169,13 @@ export function Analysis({
     (r) =>
       active &&
       r.online &&
-      r.solved < 4 &&
+      r.solved < stageCount &&
       now - (r.stamp || r.started!) >= 300000,
   );
   const pct = participants.length
     ? Math.round(
         (100 * participants.reduce((n, r) => n + r.solved, 0)) /
-          (participants.length * 4),
+          (participants.length * stageCount),
       )
     : 0;
   return (
@@ -187,7 +185,7 @@ export function Analysis({
         <small>시작한 {participants.length}명 기준 · 완료한 문제 비율</small>
       </h3>
       <div className="meters">
-        {[1, 2, 3, 4].map((i) => {
+        {stageNumbers.map((i) => {
           const submitted = participants.flatMap((r) =>
             r.counts.filter((c) => c.stage === i),
           );
@@ -197,7 +195,7 @@ export function Analysis({
             : 0;
           return (
             <div key={i}>
-              {i}단계 <b>{submitted.length ? rate + "%" : "미제출"}</b>
+              {stageLabel(i)} <b>{submitted.length ? rate + "%" : "미제출"}</b>
               <progress max={100} value={rate} />
               <small>
                 정답 {solved} / 제출 {submitted.length}명　

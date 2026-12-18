@@ -8,8 +8,8 @@ import { join } from "node:path";
 async function launch() {
   const { chromium } = await import("playwright-core");
   const dir = "node_modules/pyodide/";
-  const wheel = JSON.parse(readFileSync(dir + "pyodide-lock.json", "utf8"))
-    .packages.numpy.file_name;
+  const packages = JSON.parse(readFileSync(dir + "pyodide-lock.json", "utf8"))
+    .packages;
   const files = new Map([
     ["/", ["text/html", Buffer.from("<!doctype html><title>AC</title>")]],
     ["/runner.js", ["text/javascript", readFileSync("dist/runner.js")]],
@@ -20,7 +20,8 @@ async function launch() {
     "pyodide.asm.wasm",
     "pyodide-lock.json",
     "python_stdlib.zip",
-    wheel,
+    packages.numpy.file_name,
+    packages["opencv-python"].file_name,
   ]) {
     const mime = name.endsWith(".js")
       ? "text/javascript"
@@ -110,7 +111,7 @@ export async function closeNumpy() {
   const instance = await launching?.catch(() => null);
   await instance?.browser.close().catch(() => {});
 }
-export async function numpySession(signal) {
+export async function numpySession(signal, cv = false, limitMs = 2000) {
   clearTimeout(idle);
   active++;
   let context,
@@ -140,12 +141,12 @@ export async function numpySession(signal) {
     await page.goto(origin, { timeout: 10000 });
     // Prepare the next interpreter while the current one runs. Each worker
     // sees a single input and is terminated before its result leaves this page.
-    await page.evaluate(() => {
+    await page.evaluate(({cv, limitMs}) => {
       const pool = [];
       function prepare() {
-        const worker = new Worker("/runner.js");
+        const worker = new Worker("/runner.js", { name: cv ? "opencv" : "numpy" });
         const ready = new Promise((resolve) => {
-          const timer = setTimeout(() => resolve(false), 30000);
+          const timer = setTimeout(() => resolve(false), cv ? 90000 : 30000);
           const finish = (ok) => {
             clearTimeout(timer);
             resolve(ok);
@@ -156,13 +157,13 @@ export async function numpySession(signal) {
         return { worker, ready };
       }
       window.runCase = async (code, input, remaining) => {
-        while (pool.length < Math.min(2, remaining)) pool.push(prepare());
+        while (pool.length < Math.min(cv ? 1 : 2, remaining)) pool.push(prepare());
         const { worker, ready } = pool.shift();
-        if (!(await ready)) throw Error("NumPy 초기화 실패");
+        if (!(await ready)) throw Error("Python 패키지 초기화 실패");
         return new Promise((resolve) => {
           const start = performance.now();
-          const timeout = () => finish("", "시간 초과 · 2초", 2000);
-          const timer = setTimeout(timeout, 2000);
+          const timeout = () => finish("", "시간 초과 · " + limitMs / 1000 + "초", limitMs);
+          const timer = setTimeout(timeout, limitMs);
           function finish(output, error, ms) {
             clearTimeout(timer);
             worker.terminate();
@@ -172,7 +173,7 @@ export async function numpySession(signal) {
             finish("", "실행 오류", performance.now() - start);
           worker.onmessage = ({ data }) => {
             const ms = performance.now() - start;
-            if (ms >= 2000) return timeout();
+            if (ms >= limitMs) return timeout();
             if (
               typeof data?.output !== "string" ||
               typeof data?.error !== "string"
@@ -185,7 +186,7 @@ export async function numpySession(signal) {
           worker.postMessage({ code, input });
         });
       };
-    });
+    }, {cv, limitMs});
     return {
       dispose,
       execute: (code, input, remaining) =>
