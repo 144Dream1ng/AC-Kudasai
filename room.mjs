@@ -7,6 +7,7 @@ export function recovery(db, dir) {
   db.exec(
     "CREATE TABLE IF NOT EXISTS lesson(singleton INTEGER PRIMARY KEY CHECK(singleton=1),paused INTEGER,ended INTEGER); INSERT OR IGNORE INTO lesson VALUES(1,0,0)",
   );
+  db.exec("CREATE TABLE IF NOT EXISTS stage_selection(singleton INTEGER PRIMARY KEY CHECK(singleton=1), ids TEXT NOT NULL)");
   const list = () =>
     readdirSync(folder)
       .filter((n) => /^\d{13}-(auto|manual|restore)\.sqlite$/.test(n))
@@ -34,6 +35,10 @@ export function recovery(db, dir) {
         throw Error("Invalid backup");
       db.exec("BEGIN IMMEDIATE");
       try {
+        // Backups from before v2.7 have no selection and default to all stages.
+        db.exec("DELETE FROM main.stage_selection");
+        if (db.prepare("SELECT 1 FROM saved.sqlite_master WHERE type='table' AND name='stage_selection'").get())
+          db.exec("INSERT INTO main.stage_selection SELECT * FROM saved.stage_selection");
         for (const table of ["teams", "users", "drafts", "attempts", "lesson"])
           db.exec(
             `DELETE FROM main.${table}; INSERT INTO main.${table} SELECT * FROM saved.${table}`,

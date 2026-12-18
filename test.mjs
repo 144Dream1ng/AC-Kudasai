@@ -32,7 +32,7 @@ const server = spawn(process.execPath, ["server.mjs"], {
   stdio: ["ignore", "pipe", "inherit"],
 });
 let browser;
-try {
+browserTest: try {
   const url =
     "http://127.0.0.1:" +
     String((await once(server.stdout, "data"))[0])
@@ -115,6 +115,56 @@ try {
     await a.locator(".console textarea").inputValue(),
     "999999 999 10 0",
   );
+  if (process.argv.includes("--selection")) {
+    await t.getByRole("button",{name:/문제 관리/}).click();
+    const picker = t.locator(".problem-picker");
+    const check = n => picker.getByRole("checkbox").nth(n-1);
+    const apply = () => hit(t, "선택 적용");
+    await hit(t,"전체 해제");
+    await check(1).check();
+    await check(3).check();
+    await check(10).check();
+    await t.screenshot({path:".test-selection.png"});
+    await apply();
+    await t.getByText("문제 관리 · 3/11").waitFor();
+    await a.waitForFunction(()=>document.querySelectorAll("nav .step").length===3);
+    assert.equal(await a.locator("nav .step").count(),3);
+    await code("print(1)");
+    await click("제출");
+    await a.getByText("정답!",{exact:true}).waitFor();
+    await click("다음 단계");
+    await a.locator("aside .banner h1").getByText(stages[2].title).waitFor();
+    await code("print(345)");
+    await hit(t,"전체 해제");
+    await apply();
+    await a.getByText("강사가 문제를 선택하고 있어요").waitFor();
+    await b.getByText("강사가 문제를 선택하고 있어요").waitFor();
+    await check(10).check();
+    await apply();
+    await a.locator("aside .banner h1").getByText(stages[9].title).waitFor();
+    assert.equal(await a.locator("nav .step").count(),1);
+    await check(3).check();
+    await apply();
+    await a.getByText("345",{exact:true}).first().waitFor();
+    assert.equal(await a.getByLabel("10단계",{exact:true}).isDisabled(),true);
+    t.on("dialog",d=>d.accept());
+    await hit(t,"수업 종료");
+    await a.getByText(/0 \/ 200점/).waitFor();
+    const csv=t.waitForEvent("download");
+    await hit(t,"결과 CSV 저장");
+    const data=readFileSync(await (await csv).path(),"utf8");
+    assert.ok(data.includes('"3단계","10단계"') && !data.includes('"1단계"'));
+    await hit(t,"종료 취소");
+    await a.locator(".monaco-editor").waitFor();
+    await t.getByRole("button",{name:/문제 관리/}).click();
+    await hit(t,"전체 선택");
+    await apply();
+    await a.locator("aside .banner h1").getByText(stages[1].title).waitFor();
+    assert.equal(await a.locator("nav .step").count(),11);
+    await a.getByText(/학습 진행률.*1 \/ 11/).waitFor();
+    console.log("teacher selection, next enabled, no stages, score recovery, CSV and student draft OK");
+    break browserTest;
+  }
   await a.screenshot({ path: ".test-punch.png" });
   await code("import numpy as np\nprint(np.dot([1, 2], [3, 4]))");
   await click("화이트 모드");

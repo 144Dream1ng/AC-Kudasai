@@ -1,4 +1,4 @@
-import { stageCount, stageNumbers, stageLabel } from "./stageLabels";
+import { stageLabel } from "./stageLabels";
 import { useState, useEffect } from "react";
 import {
   Trophy,
@@ -14,11 +14,12 @@ type Player = Pick<
   "name" | "id" | "team" | "num" | "best" | "attempts" | "solved"
 > & { rank: number; total: number };
 export type Report = {
+  enabled: number[];
   players: Player[];
   teams: { name: string; average: number; size: number; rank: number }[];
   awards: { title: string; names: string[] }[];
 };
-function download(players: Player[]) {
+function download(players: Player[], enabled: number[]) {
   const cell = (v: unknown) =>
     '"' +
     String(v ?? "")
@@ -32,7 +33,7 @@ function download(players: Player[]) {
       "닉네임",
       "팀",
       "합계",
-      ...stageNumbers.map(stageLabel),
+      ...enabled.map(stageLabel),
       "완료",
       "제출",
     ],
@@ -59,7 +60,7 @@ function download(players: Player[]) {
   setTimeout(() => URL.revokeObjectURL(link.href), 1000);
 }
 export function Encore({ result, me }: { result: Report; me?: string }) {
-  const { players, teams, awards } = result;
+  const { players, teams, awards, enabled } = result;
   const mine = players.find((p) => p.id === me);
   return (
     <section className="encore">
@@ -94,7 +95,7 @@ export function Encore({ result, me }: { result: Report; me?: string }) {
         <article className="personal">
           <span className="eyebrow">MY RECORD</span>
           <h2>
-            {mine.name} · {mine.rank}위　{mine.total} / {stageCount * 100}점
+            {mine.name} · {mine.rank}위　{mine.total} / {enabled.length * 100}점
           </h2>
           <p>
             {mine.solved}문제 완료　·　{mine.attempts}회 제출
@@ -102,7 +103,7 @@ export function Encore({ result, me }: { result: Report; me?: string }) {
           <div className="meters">
             {mine.best.map((score, i) => (
               <div key={i}>
-                {stageLabel(i + 1)} <b>{score === null ? "미제출" : score + "점"}</b>
+                {stageLabel(enabled[i])} <b>{score === null ? "미제출" : score + "점"}</b>
                 <progress max="100" value={score ?? 0} />
               </div>
             ))}
@@ -142,7 +143,7 @@ export function Encore({ result, me }: { result: Report; me?: string }) {
         <button
           className="primary"
           disabled={!players.length}
-          onClick={() => download(players)}
+          onClick={() => download(players, enabled)}
         >
           <Download /> 결과 CSV 저장
         </button>
@@ -151,10 +152,12 @@ export function Encore({ result, me }: { result: Report; me?: string }) {
   );
 }
 export function Analysis({
+  enabled,
   rows,
   active,
   inspect,
 }: {
+  enabled: number[];
   rows: Row[];
   active: boolean;
   inspect: (r: Row) => void;
@@ -169,13 +172,13 @@ export function Analysis({
     (r) =>
       active &&
       r.online &&
-      r.solved < stageCount &&
+      r.solved < enabled.length &&
       now - (r.stamp || r.started!) >= 300000,
   );
-  const pct = participants.length
+  const pct = participants.length && enabled.length
     ? Math.round(
         (100 * participants.reduce((n, r) => n + r.solved, 0)) /
-          (participants.length * stageCount),
+          (participants.length * enabled.length),
       )
     : 0;
   return (
@@ -185,7 +188,7 @@ export function Analysis({
         <small>시작한 {participants.length}명 기준 · 완료한 문제 비율</small>
       </h3>
       <div className="meters">
-        {stageNumbers.map((i) => {
+        {enabled.map((i) => {
           const submitted = participants.flatMap((r) =>
             r.counts.filter((c) => c.stage === i),
           );

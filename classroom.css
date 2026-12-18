@@ -576,3 +576,34 @@ dialog.practice[open] {
   border: 1px solid var(--line);
   margin-bottom: 10px;
 }
+.problem-picker {
+  margin: 16px 0;
+  padding: 18px 22px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+}
+.problem-picker h3, .problem-picker p { margin: 0; }
+.problem-picker p { margin-top: 8px; color: var(--muted); font-size: 13px; }
+.problem-options {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 305px), 1fr));
+  gap: 8px;
+  margin: 16px 0;
+}
+.problem-options label {
+  display: flex;
+  cursor: pointer;
+  align-items: center;
+  gap: 10px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+.problem-options label:has(:checked) {
+  background: color-mix(in srgb, var(--violet) 9%, transparent);
+  border-color: color-mix(in srgb, var(--violet) 55%, var(--line));
+}
+.problem-options b { flex: 0 0 44px; color: var(--violet); }
+.problem-options input { width: 18px; height: 18px; flex: none; accent-color: var(--pink); margin: 0; }

@@ -35,7 +35,7 @@ npm start
 - 1~4단계는 stages.mjs, 5~7단계는 vision.mjs와 problems/{frieren,miku,yuuka} 폴더의 JSON 파일을 사용합니다. 5번 프리렌은 회전 패턴 탐색, 6번 미쿠는 RGB 필터링과 윤곽선 추출, 7번 유우카는 세 방향의 투영 복원 문제입니다. 3단계 ‘덴지의 위대한 꿈’과 4단계 ‘고토 히토리의 최악의 망상’은 여러 줄 입력과 공개 예제 3개를 지원합니다. 예제 1과 내부 입력 4개를 각 20점으로 채점합니다. 기존 수업의 점수와 초안은 단계 번호별로 남으므로 이전 문제의 기록과 섞이지 않게 새 수업에서 사용하세요.
 ## 배포판 생성
 
-Windows x64에서 Node.js 24와 Python 3, .NET Framework 4.8을 사용합니다. manager/prepare.ps1은 Python 3.15.2 WASI 아카이브를 SHA-256으로 확인하고 가상 파일 시스템용 ZIP을 만듭니다. 새 배포는 npm run build 후 node manager/package.mjs를 실행합니다. 테스트는 node manager/verify.mjs 로 수행합니다. 배포할 때는 release/AC-Server-v2.6.0 의 app 폴더와 AC Server.exe, Start Server.bat, START.txt 네 항목만 압축합니다.
+Windows x64에서 Node.js 24와 Python 3, .NET Framework 4.8을 사용합니다. manager/prepare.ps1은 Python 3.15.2 WASI 아카이브를 SHA-256으로 확인하고 가상 파일 시스템용 ZIP을 만듭니다. 새 배포는 npm run build 후 node manager/package.mjs를 실행합니다. 테스트는 node manager/verify.mjs 로 수행합니다. 배포할 때는 release/AC-Server-v2.7.0 의 app 폴더와 AC Server.exe, Start Server.bat, START.txt 네 항목만 압축합니다.
 
 ## 닉네임으로 다시 입장하기
 
@@ -50,7 +50,7 @@ Windows x64에서 Node.js 24와 Python 3, .NET Framework 4.8을 사용합니다.
 
 ## 검증
 
-빌드 후 브라우저 검사는 `npm test`, 채점기 검사는 `node judge-check.mjs`로 실행합니다. 패키징 후 `node manager/verify.mjs`로 20명, `node manager/verify.mjs release/AC-Server-v2.6.0/app 30`으로 30명 동시 제출과 재시작·복원을 점검합니다. 가상 사용자는 로컬 Socket.IO 연결을 사용합니다.
+빌드 후 브라우저 검사는 `npm test`, 채점기 검사는 `node judge-check.mjs`로 실행합니다. 패키징 후 `node manager/verify.mjs`로 20명, `node manager/verify.mjs release/AC-Server-v2.7.0/app 30`으로 30명 동시 제출과 재시작·복원을 점검합니다. 가상 사용자는 로컬 Socket.IO 연결을 사용합니다.
 
 ## 2.2 학생용 테스트 케이스
 
@@ -65,7 +65,7 @@ Windows x64에서 Node.js 24와 Python 3, .NET Framework 4.8을 사용합니다.
 
 - 강사 PC에 Microsoft Edge 또는 Google Chrome이 필요합니다. NumPy 또는 cv2가 포함된 제출은 별도 브라우저에서 배포판의 Pyodide와 필요한 패키지를 불러옵니다. 서버가 입력을 한 건씩 전달하고 실제 출력과 정답을 비교합니다. 테스트마다 새 워커를 사용합니다. 채점 환경을 준비하는 시간에는 문제별 실행 제한을 적용하지 않습니다.
 - 각 문제의 테스트 5개는 20점씩입니다. 채점 대기 순번은 아직 시작하지 않은 제출 중 순서입니다. 채점 팝업을 닫아도 계속 실행되며, 중지하거나 학생 연결이 끊어지면 완료 전인 제출은 취소됩니다. 재접속 후 제출 기록을 확인하세요.
-- NumPy 제출이 몰리면 채점에 시간이 더 걸립니다. 학교 PC에서 수업 전에 `node manager/verify.mjs release/AC-Server-v2.6.0/app 20 --numpy`로 가상 학생 20명의 동시 제출을 확인할 수 있습니다. 이 명령은 개발 폴더에서 실행합니다.
+- NumPy 제출이 몰리면 채점에 시간이 더 걸립니다. 학교 PC에서 수업 전에 `node manager/verify.mjs release/AC-Server-v2.7.0/app 20 --numpy`로 가상 학생 20명의 동시 제출을 확인할 수 있습니다. 이 명령은 개발 폴더에서 실행합니다.
 
 
 ## 8번부터 ED까지
@@ -74,5 +74,9 @@ Windows x64에서 Node.js 24와 Python 3, .NET Framework 4.8을 사용합니다.
 - 9번과 10번의 수업용 채점 데이터는 NumPy가 설치된 개발 PC에서 python problems/advanced_cases.py로 재생성합니다. 기존 8번과 ED의 입력은 원본을 사용합니다.
 - 10번은 RGB 픽셀 배열에서 땅콩의 위치와 면적을 구합니다. OpenCV 4.11을 사용할 수 있고 같은 출력을 만드는 다른 풀이도 허용합니다.
 - OpenCV는 메모리 사용량을 줄이기 위해 한 번에 한 제출, 한 입력만 처리합니다. ED는 학생당 오래 걸릴 수 있어 채점 세 자리 중 한 자리만 사용합니다. 채점 중 페이지를 닫으면 취소됩니다. 원문 64 MiB는 일반 WASI 실행기의 선형 메모리 상한으로, 별도의 Pyodide 실행기에는 같은 상한을 적용하지 않습니다.
-- Windows 배포본은 npm run build 후 node manager/package.mjs release/AC-Server-v2.6.0로 만듭니다. 강사용 배포본에는 채점 데이터가 들어 있으므로 학생에게 접속 주소만 공유합니다.
+- Windows 배포본은 npm run build 후 node manager/package.mjs release/AC-Server-v2.7.0로 만듭니다. 강사용 배포본에는 채점 데이터가 들어 있으므로 학생에게 접속 주소만 공유합니다.
 - 8번부터 ED까지의 공식 테스트와 추가 예제는 빌드 후 `node advanced-check.mjs`로 확인합니다. ED의 큰 입력 때문에 몇 분이 걸릴 수 있습니다.
+
+## 문제 관리
+
+강사 현황판에서 ‘문제 관리’를 열고 원하는 문제를 체크한 뒤 ‘선택 적용’을 누르세요. 선택된 문제만 기존 번호순으로 열립니다. 모두 해제하면 학생은 대기합니다. 제외된 문제의 채점은 중단되고 저장된 점수와 초안은 유지됩니다. 진행률, 순위, 수업 결과와 CSV는 현재 선택된 문제만 반영합니다. 설정은 재시작 후에도 유지되며 이전 버전의 백업을 복원하면 전체 선택으로 돌아갑니다.

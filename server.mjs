@@ -174,17 +174,26 @@ function progress(id) {
   const byStage = Object.fromEntries(
     bests.all(id).map((r) => [r.stage, r.best]),
   );
-  const best = stages.map((s) => byStage[s.id] ?? null);
+  const best = enabled.map((stage) => byStage[stage] ?? null);
   const next = best.findIndex((n) => n !== 100);
-  return { best, limit: next === -1 ? stages.length : next + 1 };
+  return { best, accessible: next < 0 ? enabled : enabled.slice(0, next + 1) };
 }
 const roster = db.prepare(
-  "SELECT u.id,u.name,u.num,u.team,u.started,count(a.score) attempts,max(a.stamp) stamp,count(distinct case when score=100 then stage end) solved FROM users u LEFT JOIN attempts a ON a.id=u.id WHERE present=1 GROUP BY u.id ORDER BY u.num",
+  "SELECT u.id,u.name,u.num,u.team,u.started,count(a.score) attempts,max(a.stamp) stamp,count(distinct case when score=100 then stage end) solved FROM users u LEFT JOIN attempts a ON a.id=u.id AND a.stage IN (SELECT value FROM json_each(?)) WHERE present=1 GROUP BY u.id ORDER BY u.num",
 );
 const backups = recovery(db, dir);
-let paused, ended;
+let paused, ended, enabled;
+const allIds = stages.map(s => s.id);
+const activeRows = () => roster.all(JSON.stringify(enabled));
+const selection = () => ({
+  enabled,
+  problems: stages.map(({id, title}) => ({id, title})),
+});
 function readState() {
   const row = db.prepare("SELECT * FROM lesson").get();
+  const saved = db.prepare("SELECT ids FROM stage_selection").get();
+  const ids = saved ? JSON.parse(saved.ids) : allIds;
+  enabled = allIds.filter(id => ids.includes(id));
   paused = !!row.paused;
   ended = !!row.ended;
 }
@@ -202,18 +211,20 @@ function autoBackup() {
 }
 setInterval(autoBackup, 300000).unref();
 function finishReport() {
-  const rows = roster.all().map((r) => ({ ...r, best: progress(r.id).best }));
-  return summary(
+  const rows = activeRows().map((r) => ({ ...r, best: progress(r.id).best }));
+  const report = summary(
     rows,
     db
       .prepare(
         "SELECT a.id,a.stage,a.score,a.bytes,a.stamp FROM attempts a JOIN users u ON a.id=u.id WHERE u.present=1 AND u.started IS NOT NULL ORDER BY a.stamp,a.rowid",
       )
-      .all(),
-    stages.length,
+      .all().filter(r => enabled.includes(r.stage)),
+    enabled.length,
   );
+  return { ...report, enabled };
 }
 function announce() {
+  io.to("teachers").emit("selection", selection());
   io.to("teachers").emit("paused", paused);
   io.to("teachers").emit("final", ended ? finishReport() : null);
   io.to("teachers").emit("backups", backups.list());
@@ -246,13 +257,13 @@ function board() {
   if (io.sockets.adapter.rooms.has("teachers"))
     io.to("teachers").emit(
       "board",
-      roster.all().map((row) => ({
+      activeRows().map((row) => ({
         ...row,
         online: online.has(row.id),
         request: [...requests.entries()].find(
           ([, r]) => r.userId === row.id,
         )?.[0],
-        counts: counts.all(row.id),
+        counts: counts.all(row.id).filter(r => enabled.includes(r.stage)),
         best: progress(row.id).best,
       })),
     );
@@ -262,7 +273,7 @@ function refresh(id) {
   if (!s) return;
   const u = user.get(id);
   if (!u) return kick(s);
-  const { best, limit } = progress(id);
+  const { best, accessible } = progress(id);
   s.data.open = !!u.started && !paused && !ended;
   if (ended && u.started) {
     const report = finishReport();
@@ -283,7 +294,7 @@ function refresh(id) {
               },
         ),
     });
-  } else s.emit("final", ended ? { players: [], teams: [], awards: [] } : null);
+  } else s.emit("final", ended ? { players: [], teams: [], awards: [], enabled } : null);
   s.emit("entered", {
     id,
     name: u.name,
@@ -294,9 +305,9 @@ function refresh(id) {
   s.emit("lesson", s.data.open);
   s.emit("progress", {
     best,
+    enabled,
     stages: s.data.open
-      ? stages
-          .slice(0, limit)
+      ? accessible.map(id => stages[id-1])
           .map((stage) => ({ ...stage, tests: [stage.tests[0]] }))
       : [],
     history: s.data.open
@@ -304,11 +315,11 @@ function refresh(id) {
           .prepare(
             "SELECT submission,stage,score,bytes,ms,stamp FROM attempts WHERE id=? ORDER BY stamp DESC",
           )
-          .all(id)
+          .all(id).filter(r => accessible.includes(r.stage))
       : [],
   });
-  for (let i = 1; i <= limit; i++) {
-    if (!s.data.open) {
+  for (const i of allIds) {
+    if (!s.data.open || !accessible.includes(i)) {
       s.leave("stats" + i);
       continue;
     }
@@ -347,10 +358,31 @@ const draft = db.prepare(
   "SELECT code,stamp FROM drafts WHERE id=? AND stage=?",
 );
 const source = db.prepare(
-  "SELECT code FROM attempts WHERE id=? AND submission=?",
+  "SELECT code,stage FROM attempts WHERE id=? AND submission=?",
 );
 function teacherEvents(s) {
   s.join("teachers");
+  s.emit("selection", selection());
+  s.on("setSelection", (q, ack) => {
+    if (typeof ack !== "function") return;
+    if (ended) return ack("종료를 취소한 뒤 문제를 변경하세요.");
+    if (!Array.isArray(q?.ids) || q.ids.length > stages.length ||
+        new Set(q.ids).size !== q.ids.length || !q.ids.every(id => allIds.includes(id)))
+      return ack("문제 번호를 확인하세요.");
+    if (JSON.stringify(q.previous) !== JSON.stringify(enabled))
+      return ack("다른 화면에서 설정이 바뀌었어요. 문제를 다시 선택하세요.");
+    const ids = allIds.filter(id => q.ids.includes(id));
+    try {
+      db.prepare("INSERT OR REPLACE INTO stage_selection VALUES(1,?)").run(JSON.stringify(ids));
+    } catch {
+      return ack("문제 설정을 저장하지 못했어요.");
+    }
+    enabled = ids;
+    for (const c of controllers)
+      if (!progress(c.student).accessible.includes(c.stage)) c.abort();
+    announce();
+    ack("");
+  });
   s.emit("pin", pin);
   s.emit("paused", paused);
   s.emit("final", ended ? finishReport() : null);
@@ -552,7 +584,7 @@ io.on("connection", (socket) => {
     socket.data.open &&
     Number.isInteger(stage) &&
     stage >= 1 &&
-    stage <= progress(id).limit;
+    progress(id).accessible.includes(stage);
   socket.on("unlock", (value) => {
     if (
       !live() ||
@@ -575,8 +607,8 @@ io.on("connection", (socket) => {
     }
   });
   socket.on("load", (stage, ack) => {
-    if (typeof ack === "function" && allowed(stage))
-      ack(draft.get(id, stage)?.code ?? null);
+    if (typeof ack === "function")
+      ack(allowed(stage) ? draft.get(id, stage)?.code ?? null : null);
   });
   socket.on("source", (q, ack) => {
     if (
@@ -585,7 +617,10 @@ io.on("connection", (socket) => {
       socket.data.open &&
       valid(q?.submission)
     )
-      ack(source.get(id, q.submission)?.code ?? null);
+    {
+      const attempt = source.get(id, q.submission);
+      ack(allowed(attempt?.stage) ? attempt.code : null);
+    }
   });
   socket.on("draft", (q, ack) => {
     if (typeof ack !== "function") return;
@@ -616,7 +651,6 @@ io.on("connection", (socket) => {
       pending ||
       !Number.isInteger(data?.stage) ||
       data.stage < 1 ||
-      data.stage > progress(id).limit ||
       !valid(data.submission) ||
       typeof data.code !== "string" ||
       Buffer.byteLength(data.code) > 32768 ||
@@ -624,6 +658,8 @@ io.on("connection", (socket) => {
     )
       return ack({ error: "제출 조건을 확인해 주세요." });
     const controller = (pending = new AbortController());
+    controller.stage = data.stage;
+    controller.student = id;
     controllers.add(controller);
     try {
       const { stage, code, submission } = data;
@@ -713,9 +749,9 @@ server.listen(
         try {
           const rows = db
             .prepare(
-              "SELECT u.name,u.team,a.stage,a.score,a.bytes,a.ms,a.stamp FROM users u LEFT JOIN attempts a ON u.id=a.id WHERE u.present=1 ORDER BY a.stamp DESC",
+              "SELECT u.name,u.team,a.stage,a.score,a.bytes,a.ms,a.stamp FROM users u LEFT JOIN attempts a ON u.id=a.id AND a.stage IN (SELECT value FROM json_each(?)) WHERE u.present=1 ORDER BY a.stamp DESC",
             )
-            .all();
+            .all(JSON.stringify(enabled));
           const quote = (x) =>
             '"' +
             String(x ?? "")

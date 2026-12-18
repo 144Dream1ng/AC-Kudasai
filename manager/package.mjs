@@ -8,7 +8,7 @@ import {
 } from "node:fs";
 import { join, dirname, resolve, relative } from "node:path";
 import { execFileSync } from "node:child_process";
-const root = process.argv[2] || "release/AC-Server-v2.6.0",
+const root = process.argv[2] || "release/AC-Server-v2.7.0",
   app = root + "/app";
 mkdirSync(app + "/runtime", { recursive: true });
 const base = process.env.WINDIR + "/Microsoft.NET/Framework64/v4.0.30319";

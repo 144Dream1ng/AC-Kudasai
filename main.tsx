@@ -5,6 +5,7 @@ import katex from "rehype-katex";
 import "katex/dist/katex.min.css";
 import { stageCount, stageNumbers, stageLabel, stageCode } from "./stageLabels";
 import { Analysis, Backups, Encore, type Report } from "./Encore";
+import ProblemSelection, { type Selection } from "./ProblemSelection";
 import Practice from "./Practice";
 import Roster from "./Roster";
 import Rankings from "./Rankings";
@@ -133,6 +134,7 @@ type Attempt = {
   bytes: number;
 };
 type Progress = {
+  enabled: number[];
   best: (number | null)[];
   stages: Stage[];
   history: Attempt[];
@@ -351,6 +353,7 @@ function Review({ student, close }: { student: Row; close: () => void }) {
   );
 }
 function Board({
+  selection,
   result,
   files,
   connected,
@@ -359,6 +362,7 @@ function Board({
   active,
   pin,
 }: {
+  selection: Selection;
   result: Report | null;
   files: string[];
   connected: boolean;
@@ -367,7 +371,9 @@ function Board({
   active: boolean;
   pin: string;
 }) {
-  const [editing, edit] = state(false),
+  const { enabled } = selection;
+  const [picking, pick] = state(false),
+    [editing, edit] = state(false),
     [reveal, toggle] = state(false),
     [student, review] = state<Row | null>(null);
   async function respond(r: Row, accept: boolean) {
@@ -394,6 +400,10 @@ function Board({
     <main className="board">
       <section className="row">
         <h1>수업 현황판</h1>
+        <button disabled={!!result || !selection.problems.length} aria-expanded={picking}
+          onClick={() => pick(!picking)}>
+          문제 관리 · {enabled.length}/{selection.problems.length}
+        </button>
         <button
           disabled={!!result}
           className="primary"
@@ -427,6 +437,10 @@ function Board({
           로그아웃
         </button>
       </section>
+      {picking && !result && (
+        <ProblemSelection key={enabled.join()} selection={selection} connected={connected}
+          apply={ids => ask("setSelection", { ids, previous: enabled })} />
+      )}
       <article className="control">
         <div>
           <small>수업 비밀번호</small>
@@ -527,7 +541,7 @@ function Board({
           ["접속 중", rows.filter((r) => r.online).length],
           ["등록 학생", rows.length],
           ["제출 완료", rows.filter((r) => r.attempts).length],
-          ["전 단계 완료", rows.filter((r) => r.solved === stageCount).length],
+          ["전 단계 완료", rows.filter((r) => enabled.length > 0 && r.solved === enabled.length).length],
         ].map(([k, n]) => (
           <article key={k}>
             {k}
@@ -536,6 +550,7 @@ function Board({
         ))}
       </div>
       <Analysis
+        enabled={enabled}
         rows={rows}
         active={active && !result}
         inspect={(r) => {
@@ -554,7 +569,7 @@ function Board({
                 "닉네임",
                 "접속 상태",
                 "팀",
-                ...stageNumbers.map(stageLabel),
+                ...enabled.map(stageLabel),
                 "제출 횟수",
                 "최근 제출",
               ].map((x) => (
@@ -586,7 +601,7 @@ function Board({
                       ? "종료"
                       : !active
                         ? "일시정지"
-                        : r.solved === stageCount
+                        : enabled.length > 0 && r.solved === enabled.length
                           ? "완료"
                           : r.started
                             ? "풀이 중"
@@ -819,6 +834,7 @@ function Workspace({
   name,
   go,
   unlocked,
+  nextId,
 }: {
   stage: Stage;
   best: number | null;
@@ -827,6 +843,7 @@ function Workspace({
   name: string;
   go: (n: number) => void;
   unlocked: boolean;
+  nextId?: number;
 }) {
   const samples = stage.tests;
   const [page, view] = state<"stats" | "status" | null>(null),
@@ -1243,11 +1260,11 @@ function Workspace({
                         <ChartNoAxesColumn />
                         통계 보기
                       </button>
-                      {score === 100 && stage.id < stageCount ? (
+                      {score === 100 && nextId !== undefined ? (
                         <button
                           className="primary"
                           disabled={!unlocked}
-                          onClick={() => go(stage.id + 1)}
+                          onClick={() => go(nextId)}
                         >
                           {unlocked ? "다음 단계" : "서버 확인 중"}
                           <ChevronRight />
@@ -1417,7 +1434,8 @@ function App() {
     [rows, update] = state<Row[] | null>(null),
     [msg, warn] = state(""),
     [connected, connect] = state(false),
-    [progress, save] = state<Progress>({ best: [], stages: [], history: [] }),
+    [selection, setSelection] = state<Selection>({enabled: [], problems: []}),
+    [progress, save] = state<Progress>({ enabled: [], best: [], stages: [], history: [] }),
     [stats, report] = state<Record<number, Attempt[]>>({}),
     [current, choose] = state(Number(sessionStorage.currentStage) || 1),
     [expanded, toggle] = state(innerWidth > 1100);
@@ -1459,6 +1477,8 @@ function App() {
       });
     socket.on("progress", (p: Progress) => {
       save(p);
+      if (p.stages.length)
+        choose(old => p.stages.some(s => s.id === old) ? old : p.stages[p.stages.length - 1].id);
     });
     socket.on("stats", (n: number, list: Attempt[]) =>
       report((prev) => ({ ...prev, [n]: list })),
@@ -1466,6 +1486,7 @@ function App() {
     socket
       .on("lesson", start)
       .on("pin", savePin)
+      .on("selection", setSelection)
       .on("board", update)
       .on("denied", () => warn("비밀번호를 확인해 주세요."))
       .on("duplicate", warn)
@@ -1482,8 +1503,9 @@ function App() {
   }
   if (!rows && !user)
     return <Gate teams={teams} msg={msg} connected={connected} />;
-  const { best, stages, history } = progress,
-    stage = stages[current - 1] || stages[0];
+  const { best, stages, history, enabled } = progress;
+  const stage = stages.find(s => s.id === current) ?? stages[stages.length - 1];
+  const index = enabled.indexOf(stage?.id);
   return (
     <>
       <header>
@@ -1514,6 +1536,7 @@ function App() {
       {backupError && <p role="alert">{backupError}</p>}
       {rows ? (
         <Board
+          selection={selection}
           key={String(!!result)}
           connected={connected}
           result={result}
@@ -1541,11 +1564,13 @@ function App() {
               <h2>
                 {paused
                   ? "수업 일시정지"
-                  : connected
+                  : active && !enabled.length
+                    ? "강사가 문제를 선택하고 있어요"
+                    : connected
                     ? "수업 시작 대기 중"
                     : "재연결 중"}
               </h2>
-              {!paused && (
+              {!paused && !active && (
                 <form
                   onSubmit={(e) => {
                     e.preventDefault();
@@ -1587,30 +1612,30 @@ function App() {
             {expanded && (
               <div className="progress">
                 <small>
-                  학습 진행률　{best.filter((b) => b === 100).length} / {stageCount}
+                  학습 진행률　{best.filter((b) => b === 100).length} / {enabled.length}
                 </small>
                 <progress
-                  max={stageCount}
+                  max={enabled.length}
                   value={best.filter((b) => b === 100).length}
                 />
               </div>
             )}
             {best.map((v, i) => (
               <button
-                key={i}
+                key={enabled[i]}
                 disabled={!stages[i]}
-                aria-label={stageLabel(i + 1)}
-                aria-current={stage.id === i + 1 ? "step" : undefined}
+                aria-label={stageLabel(enabled[i])}
+                aria-current={stage.id === enabled[i] ? "step" : undefined}
                 className={"step " + (v === 100 ? "done" : "")}
-                onClick={() => go(i + 1)}
+                onClick={() => go(enabled[i])}
               >
                 <span>
-                  {v === 100 ? <CheckCircle2 /> : !stages[i] ? <Lock /> : i + 1 === stageCount ? "ED" : i + 1}
+                  {v === 100 ? <CheckCircle2 /> : !stages[i] ? <Lock /> : enabled[i] === stageCount ? "ED" : enabled[i]}
                 </span>
                 {expanded && (
                   <div>
                     <small>
-                      STEP {stageCode(i + 1)}
+                      STEP {stageCode(enabled[i])}
                       {" · "}
                       {v === 100
                         ? "완료"
@@ -1641,12 +1666,13 @@ function App() {
           <Workspace
             key={stage.id}
             stage={stage}
-            best={best[stage.id - 1]}
+            best={best[index]}
             go={go}
             name={me}
             stats={stats[stage.id] || []}
             history={history.filter((h) => h.stage === stage.id)}
-            unlocked={!!stages[stage.id]}
+            nextId={enabled[index + 1]}
+            unlocked={!!stages[index + 1]}
           />
         </div>
       )}

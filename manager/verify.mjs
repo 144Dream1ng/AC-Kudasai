@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { io } from "socket.io-client";
 import assert from "node:assert/strict";
-const cwd = resolve(process.argv[2] || "release/AC-Server-v2.6.0/app");
+const cwd = resolve(process.argv[2] || "release/AC-Server-v2.7.0/app");
 const size = Number(process.argv[3] || 20);
 assert.ok([20, 30].includes(size));
 const dir = mkdtempSync(join(tmpdir(), "ac-check-"));
@@ -157,15 +157,43 @@ try {
   console.log("rename, privacy, duplicate and rejection ok");
   const b = group[1];
   assert.equal(await call(b, "draft", { stage: 2, code: "print(345)" }), true);
+  const all = Array.from({length: 11}, (_, i) => i+1);
+  const select = (previous, ids) => call(t, "setSelection", { previous, ids });
+  assert.ok(await select(all, [12]));
+  assert.ok(await select(all, [1,1]));
+  const changed = wait(b, "progress");
+  assert.equal(await select(all, [10, 3]), "");
+  const partialSelection = await changed;
+  assert.deepEqual(partialSelection.enabled, [3,10]);
+  assert.deepEqual(partialSelection.stages.map(s=>s.id), [3]);
+  assert.deepEqual(partialSelection.best, [null,null]);
+  assert.equal(partialSelection.history.length, 0);
+  assert.ok(await select(all, [1]));
+  assert.ok((await submit(b, "print(1)", 1)).error);
+  assert.ok((await submit(b, "print(1)", 10)).error);
+  assert.equal(await call(b, "draft", {stage:2,code:"wrong"}),false);
+  assert.equal(await call(b, "load",2),null);
+  const started = wait(b,"judging");
+  const pending = submit(b, "while True: pass", 3);
+  await started;
+  assert.equal(await select([3,10], []), "");
+  assert.ok((await pending).error);
+  assert.ok((await submit(b, "print(1)",3)).error);
+  assert.equal(await select([], [1,2,10]), "");
+  assert.equal(await call(b,"load",2),"print(345)");
+  console.log("selection, rejection, cancellation, draft recovery ok");
   const saved = wait(t, "backups");
   assert.equal(await call(t, "backup", null), "");
   const file = (await saved).find((f) => f.includes("manual"));
   assert.ok(file);
   assert.ok(await call(t, "backup", file));
   assert.equal(await call(b, "draft", { stage: 2, code: "print(456)" }), true);
+  assert.equal(await select([1,2,10],[1,2]), "");
   const final = wait(b, "final");
   t.emit("finish", true);
   const report = await final;
+  assert.deepEqual(report.enabled,[1,2]);
+  assert.ok(await select([1,2],[]));
   assert.equal(report.players.length, size);
   assert.ok(report.players.every((p) => p.rank === 1 && p.total === 100));
   assert.equal(report.players.filter((p) => p.best).length, 1);
@@ -176,7 +204,9 @@ try {
   proc = boot();
   url = await address();
   t = socket({ teacher: password });
-  assert.equal((await wait(t, "final")).players.length, size);
+  const resumed = await wait(t, "final");
+  assert.equal(resumed.players.length, size);
+  assert.deepEqual(resumed.enabled,[1,2]);
   const rejoined = await Promise.all(
     group.slice(1).map(async (s) => {
       const reconnect = socket({ token: s.token });
@@ -191,9 +221,11 @@ try {
   const paused = wait(t, "paused");
   t.emit("pause", true);
   assert.equal(await paused, true);
+  const restoredSelection = wait(t, "selection");
   const lost = wait(rejoined[0], "revoked");
   assert.equal(await call(t, "backup", file), "");
   await lost;
+  assert.deepEqual((await restoredSelection).enabled,[1,2,10]);
   const restored = await call(t, "inspect", {
     id: group[1].member.id,
     stage: 2,
